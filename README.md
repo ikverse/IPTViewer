@@ -1,0 +1,139 @@
+<p align="center">
+  <img src="brand/logo.png" alt="IPTViewer" width="320">
+</p>
+
+<p align="center">
+  <b>A fast, good-looking IPTV player for the whole family: on the PC, the phone, Google TV and Samsung TVs.</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ikverse/IPTViewer/releases/latest">Download</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#the-apps">The apps</a> ·
+  <a href="#how-it-is-built">How it is built</a>
+</p>
+
+![IPTViewer on the PC: Home](docs/screenshots/pc/home.png)
+
+IPTViewer plays **Live TV, Movies and Series** from an IPTV provider that uses the
+**Xtream Codes** login (a server address, a username and a password). It turns the
+provider's long, messy lists into a clean catalogue: posters, filters, smart search in
+English and Arabic, Continue watching, My list and a football schedule that opens the
+right channel.
+
+It is one app on four kinds of screen, with the same look, the same words and the same
+behaviour everywhere. An optional IPTViewer account keeps your lists in step across all of
+them.
+
+> IPTViewer is a player only. It comes with **no channels, films or series**: you sign in
+> with your own provider.
+
+## Download
+
+Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/releases/latest).
+
+| Device | File | How to install |
+|---|---|---|
+| Windows PC (10 and 11, 64-bit) | `IPTViewer-PC-windows.zip` | Unzip anywhere and run `iptviewer.exe`. Keep `libmpv-2.dll` next to it. |
+| Android phone, tablet, foldable, Google TV (Android 7+) | `IPTViewer-Android.apk` | [Install on Android](docs/install-on-android.md) |
+| Samsung TV (2020 and newer) | `IPTViewerInstaller.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on a Samsung TV](docs/install-on-samsung-tv.md) |
+| Samsung TV, by hand | `IPTViewer-SamsungTV-unsigned.wgt` | The TV app package itself, for Tizen Studio users |
+
+The apps are installed directly. They are not in any app store.
+
+## Features
+
+**Providers**
+- Sign in with any Xtream Codes provider; keep several and switch between them.
+- Account status at a glance (Active until…, Expired) and a clear screen when it runs out.
+- The catalogue downloads once with live progress, then refreshes quietly in the background.
+- Works offline from the saved catalogue, with a bar that says when it was last updated.
+
+**Browsing**
+- Home with a turning banner of the newest films and rows: Continue watching, Continue
+  watching live TV, Recently added Arabic and English films and series, My list,
+  Because you watched…, an actor's films, Ramadan and Top rated.
+- Live TV with categories, favourites, a live preview and a quality picker when a channel
+  comes in several versions (4K, FHD, HD, SD).
+- Movies and Series grids with **eight filters read from the provider's own names**:
+  language, country, genre, year, quality, dubbed or subtitled and more.
+- Copies of the same title are merged into one entry; every version stays one click away.
+- Detail pages with seasons and episodes, and posters from the provider, TVmaze or
+  Wikipedia (no API keys needed).
+- Full Arabic support, with Noto Sans Arabic.
+
+**Search**
+- One search box for channels, films, series and episodes.
+- Understands English and Arabic words as filters ("arabic comedy 2025") and forgives typos.
+
+**Player**
+- Live TV, films and episodes, with audio and subtitle tracks and quality versions.
+- Resumes where you stopped, Continue watching, next episode, Episodes and Channels panels.
+- Skip intro and outro from marks you set once per series.
+- Channel up and down, headphone and media buttons, and a full set of keyboard shortcuts.
+- A clear error with Try again and Try another version.
+
+**Matches**
+- Live TV › Matches shows the football schedule as cards with team logos, in Egypt time:
+  Live now, Today, Tomorrow and the days after, filtered by competition.
+- A card plays the channel that shows the match. It can be switched off in Settings.
+
+**Accounts and sync**
+- An optional IPTViewer account (email and password) keeps My list, favourite channels,
+  watch positions, Continue watching, skip marks and settings the same on every device.
+- Your providers come with you too; you type only the provider's password on a new device.
+
+**Settings**
+- Text size (Small, Medium, Large), playback defaults, clear history, export and import
+  settings.
+
+## Privacy
+
+- The IPTV password is stored only in the device's own safe store (the Windows credential
+  store, the Android Keystore, the Samsung TV's key manager). It is **never synced** and never
+  written into a log or an error message.
+- There are no ads, no analytics and no tracking.
+- Posters and the match schedule come from free public services that need no key.
+
+## Screenshots
+
+| PC | Samsung TV |
+|---|---|
+| ![Live TV on the PC](docs/screenshots/pc/live-tv.png) | ![Matches on the TV](docs/screenshots/samsung/matches.png) |
+| ![A film's page on the PC](docs/screenshots/pc/detail.png) | ![The player on the TV](docs/screenshots/samsung/player.png) |
+
+| Android phone | Android tablet |
+|---|---|
+| <img src="docs/screenshots/android/phone-home.png" alt="Home on an Android phone" width="260"> | ![Movies with filters on a tablet](docs/screenshots/android/tablet-movies-filters.png) |
+
+More pictures are in each app's page below.
+
+## The apps
+
+| App | Built with | Read more |
+|---|---|---|
+| **PC** (Windows) | Rust, Slint, libmpv | [pc/README.md](pc/README.md) |
+| **Samsung TV** (Tizen, 2020+) | TypeScript, the Rust core as WebAssembly, AVPlay | [samsung/README.md](samsung/README.md) |
+| **Android** (phone, tablet, foldable, Google TV) | Kotlin, Jetpack Compose, Media3, the Rust core over JNI | [android/README.md](android/README.md) |
+
+## How it is built
+
+All three apps share one **Rust core** ([`core/`](core)) that holds everything that is not
+a screen: reading the provider's lists, building the catalogue, the tags and filters, the
+search, the home rows, watch history, the match schedule and sync. Each app draws its own
+screens natively and plays video with the device's best player:
+
+```
+              core/  (Rust: catalogue, filters, search, history, matches, sync)
+             /                      |                          \
+   pc/  (Slint + libmpv)   samsung/  (WebAssembly + AVPlay)   android/  (JNI + Compose + Media3)
+```
+
+The design, the feature list and the notes on each part are in [`docs/`](docs):
+[features](docs/features.md), [provider findings](docs/provider-findings.md),
+[matches](docs/matches.md), [account and sync](docs/account-sync.md).
+
+---
+
+IPTViewer is a personal project, made for one family's screens and shared as it is.
