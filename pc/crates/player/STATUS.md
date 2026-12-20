@@ -254,17 +254,20 @@ at the supervising session's request.
   freed in `RenderingTeardown`, and the mpv core is destroyed only when both have let go of it.
 - **Finding the DLL at run time,** in order:
   1. `MPV_DLL_PATH` (a file or a folder);
-  2. the folder of the running exe;
-  3. this crate's `third_party/mpv/` (development only; it is a compile-time path);
-  4. Windows' normal DLL search.
-- **Installer:**
-  - Ship `libmpv-2.dll` next to `iptviewer.exe`. It is one self-contained 123 MB file; no
-    import library is needed because the DLL is loaded at run time.
+  2. the copy the app unpacked from inside its exe (`set_unpacked_dll`, 2026-12-20);
+  3. the folder of the running exe;
+  4. this crate's `third_party/mpv/` (development only; it is a compile-time path);
+  5. Windows' normal DLL search.
+- **Shipping** (2026-12-20: one exe, at the user's request):
+  - `crates/app/build.rs` packs `libmpv-2.dll`, compressed (123 MB → 46 MB), inside
+    `iptviewer.exe`; the app unpacks it once to `%LOCALAPPDATA%\IPTViewer\mpv\<fingerprint>\`
+    (`crates/app/src/mpv_unpack.rs`). No import library is needed because the DLL is
+    loaded at run time. `pc/build-release.ps1` makes the release exe and checks the DLL is in.
   - Its imports are Windows system DLLs, `OPENGL32.dll` and **`vulkan-1.dll`**. GPU drivers
     install the latter; on a PC without it, loading fails with a clear "Could not load
     libmpv-2.dll" message listing the paths tried.
-  - The build includes GPL components. That is fine for personal and family use; keep it in
-    mind if this were ever distributed.
+  - The build includes GPL components, and the app is now shared publicly:
+    `THIRD-PARTY.md` gives the licence and where the source is.
 - **Network options** set in `PlayerConfig::default()`:
   - `cache=yes`, `demuxer-max-bytes=150MiB`, `demuxer-max-back-bytes=50MiB`,
     `demuxer-readahead-secs=30`, `network-timeout=15`

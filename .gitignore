@@ -19,6 +19,7 @@ credentials.json
 local.properties
 # build output and test leftovers
 target/
+pc/dist/
 samsung/dist/
 samsung/.pc-preview/
 samsung/core-wasm/pkg/

@@ -210,7 +210,7 @@ pc/crates/ui:   cargo run --example shoot → all 31 pictures byte-identical to 
 - **Series frames** come from the first episode, which needs one extra `get_series_info` request per series.
 - **A frame is 16:9**; poster tiles are 2:3, so the screens fit it as they fit any picture.
 - **Status "Login not accepted"** is not in the list you were given. I added it for a provider that answers but refuses the saved login.
-- **libmpv:** in development, `libmpv-2.dll` is found through the player crate's `third_party\mpv\` path. A packaged copy needs the DLL next to `iptviewer.exe`; that is the installer's job, which is out of scope.
+- **libmpv:** in development, `libmpv-2.dll` is found through the player crate's `third_party\mpv\` path. The release exe carries the DLL inside itself and unpacks it once at start (`src/mpv_unpack.rs`, 2026-12-20); `pc/build-release.ps1` builds it.
 
 ## Files
 

@@ -77,16 +77,21 @@ Build (Rust 1.95 or newer):
    [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
    (linked from [mpv.io](https://mpv.io/installation/)) and unpack it into
    `crates/player/third_party/mpv/`. That folder is not in git.
-2. Build:
+2. Build the release, in PowerShell:
 
    ```
    cd pc
-   cargo build --release -p iptviewer
+   .\build-release.ps1
    ```
 
-The app is `target/release/iptviewer.exe`, with `libmpv-2.dll` packed inside it by
-`crates/app/build.rs` (set `IPTVIEWER_MPV_DLL` to pack a DLL from somewhere else). Without
-the DLL the build still works, and the exe looks for `libmpv-2.dll` next to itself.
+   It checks libmpv is there and IPTViewer is closed, builds, checks the DLL got packed in,
+   and puts the result in `dist\IPTViewer-PC.exe`. `-Installer` also builds the Samsung TV
+   installer into `dist\`; `-MpvDll <path>` packs a libmpv-2.dll from somewhere else.
+
+For development, plain `cargo build --release -p iptviewer` gives
+`target/release/iptviewer.exe`, with `libmpv-2.dll` packed inside it by
+`crates/app/build.rs`. Without the DLL that build still works, and the exe looks for
+`libmpv-2.dll` next to itself.
 
 `cargo run --release -p iptviewer-ui --example shoot` draws every screen to
 `crates/ui/compare/app/` with no window on screen.
