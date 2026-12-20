@@ -1,0 +1,122 @@
+/* filters built from the provider's text (added with the smart filters) */
+.library h1 small { font-size: 22px; font-weight: 400; color: #8E8A82; margin-left: 18px; }
+.filters { margin-top: 4px; }
+.filters .tab { background: #17171C; }
+.filters .tab.on { background: #2D2D37; color: #F4F2EE; box-shadow: none; border-radius: 8px; }
+.filters .tab:focus { background: #F4F2EE; color: #0B0B0F; }
+.cats h3 { margin: 22px 18px 6px; font-size: 20px; line-height: 26px; font-weight: 600; color: #8E8A82; }
+.cat small { margin-left: 12px; white-space: nowrap; }
+#fpanel { z-index: 8; border-left: 1px solid #23232B; }
+.understood { margin-bottom: 14px; font-size: 20px; font-weight: 600; color: #FF8A72; }
+.from { font-size: 20px; color: #8E8A82; }
+.meta.dim { color: #B9B4AA; }
+.grid .empty, .chlist .empty { margin-top: 24px; }
+/* real data: posters over the colour tiles, title under each poster, scrolling category list */
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; z-index: 2; }
+.cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap.name { color: #F4F2EE; font-weight: 600; }
+.cap + .cap { margin-top: 2px; }
+.heroart { background: var(--c); }
+.heroart img { position: absolute; right: 200px; top: 116px; height: 410px; border-radius: 10px; }
+.cats { height: 960px; padding: 0 12px 60px; margin: 0 -12px; box-sizing: border-box; }
+.cat { flex: none; }
+.dinfo { top: 112px; }
+.dposter { display: block; width: 184px; height: 276px; border-radius: 10px; overflow: hidden; }
+.dposter:empty { display: none; }
+.dposter img { width: 100%; height: 100%; object-fit: cover; }
+.from { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* filter values open as a second row under the filter names; both rows scroll sideways */
+.library { display: flex; flex-direction: column; }
+.library h1, .library .filters { flex: none; }
+.library .grid { flex: 1; height: auto; min-height: 0; }
+.filters { position: relative; overflow-x: auto; scrollbar-width: none; margin-left: -6px; margin-right: -6px; padding: 0 6px; }
+.filters::-webkit-scrollbar { display: none; }
+.filters .tab { flex: none; }
+.filters .tab.open { box-shadow: inset 0 -3px #FF5A3C; }
+.filters .tab.open:focus { box-shadow: none; }
+.values { margin-top: 6px; }
+.values .tab small { margin-left: 10px; font-size: 18px; font-weight: 400; color: #8E8A82; }
+.values .tab:focus small { color: #5B5852; }
+.values.slide { animation: valuesin 0.22s ease-out; }
+@keyframes valuesin { from { height: 0; margin-top: 0; opacity: 0; transform: translateY(-14px); } to { height: 56px; margin-top: 6px; opacity: 1; transform: none; } }
+/* where I left off: a picture with a progress bar on each episode */
+.ep { grid-template-columns: 144px 56px minmax(0, 1fr) auto; height: 97px; padding: 0 18px 0 8px; }
+.ep .num { text-align: center; }
+.thumb { display: block; position: relative; width: 144px; height: 81px; border-radius: 6px; overflow: hidden; background: var(--c); }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ep .thumb .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 0; background: rgba(0,0,0,0.55); z-index: 3; }
+/* player: Back button, controls that hide while playing, shortcut list */
+.pback { margin-bottom: 22px; }
+#player .ptop, #player .pbottom { transition: opacity 0.25s; }
+#player.hideui { cursor: none; }
+#player.hideui .ptop, #player.hideui .pbottom { opacity: 0; pointer-events: none; }
+.klist { display: grid; grid-template-columns: 210px 1fr; row-gap: 14px; margin-top: 8px; font-size: 22px; line-height: 30px; }
+.klist b { color: #F4F2EE; font-weight: 600; }
+.klist span { color: #B9B4AA; }
+.ppanel .hint { margin-bottom: 20px; }
+/* skip intro / next episode: shows at the marked times, also while the controls are hidden */
+.pskip { position: absolute; right: 80px; bottom: 236px; }
+.pbtn.skip { height: 68px; padding: 0 32px; font-size: 24px; background: rgba(244,242,238,0.92); color: #0B0B0F; }
+.pbtn.skip:focus { background: #FF5A3C; color: #0B0B0F; }
+#player.hideui .pskip { bottom: 80px; }
+.pcontrols { flex-wrap: wrap; }
+/* IPTViewer wordmark: bold IPTV, light iewer, the shared V in coral */
+.logo { letter-spacing: -0.02em; }
+.logo b { color: #FF5A3C; font-weight: 800; }
+.logo span { font-weight: 400; }
+/* profile menu, My list, favourite stars */
+button.me { cursor: pointer; }
+button.me:focus { background: #F4F2EE; color: #0B0B0F; outline: 4px solid #FF5A3C; outline-offset: 4px; }
+#pmenu { position: absolute; z-index: 9; right: 80px; top: 88px; width: 360px; padding: 10px; border-radius: 12px; background: #17171C; border: 1px solid #23232B; }
+#pmenu .popt { min-height: 64px; }
+.chwrap { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; column-gap: 8px; }
+.chwrap .chrow { grid-column: 1; grid-row: 1; }
+.favb { grid-column: 2; grid-row: 1; width: 64px; height: 64px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #5B5852; }
+.favb svg { width: 30px; height: 30px; }
+.favb.on { color: #FF5A3C; }
+.favb:focus { background: #F4F2EE; color: #0B0B0F; }
+.pbtn svg[stroke-linejoin] { width: 22px; height: 22px; }
+/* sign in, first sync, account expired: no top bar */
+.bare #topbar { display: none; }
+.auth { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.authbox { width: 760px; }
+.logo.big { font-size: 56px; line-height: 64px; margin: 0 0 56px; }
+.authbox h1 { font-size: 44px; line-height: 56px; font-weight: 800; }
+.authbox .meta { margin: 10px 0 34px; color: #B9B4AA; }
+.field { display: block; margin-bottom: 22px; }
+.field > span { display: block; margin-bottom: 8px; font-size: 20px; font-weight: 600; color: #8E8A82; }
+.field input { width: 100%; height: 68px; padding: 0 22px; box-sizing: border-box; border-radius: 10px; border: 2px solid #2B2B33; background: #141419; color: #F4F2EE; font: inherit; outline: none; }
+.field input::placeholder { color: #5B5852; }
+.field input:focus { border-color: #F4F2EE; background: #17171C; }
+.pwrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: end; }
+.pwrow .cta.small { height: 68px; margin-bottom: 22px; padding: 0 26px; }
+.err { min-height: 30px; margin: 0 0 14px; color: #FF8A72; font-weight: 600; }
+.authbox .from { margin-top: 30px; white-space: normal; }
+.syncrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px; margin-bottom: 26px; color: #8E8A82; }
+.syncrow .slabel { font-weight: 600; }
+.syncrow .scount { font-variant-numeric: tabular-nums; }
+.syncrow .bar { grid-column: 1 / 3; }
+.syncrow.done { color: #F4F2EE; }
+/* settings */
+.settings { position: absolute; inset: 96px 80px 0 80px; padding-top: 16px; }
+.settings h1 { font-size: 44px; line-height: 56px; font-weight: 800; }
+.slist { position: absolute; left: -12px; top: 84px; bottom: 0; width: 964px; padding: 0 12px 80px; box-sizing: border-box; }
+.slist h2, .skeys h2 { margin: 26px 0 8px; font-size: 22px; line-height: 28px; font-weight: 600; color: #8E8A82; }
+.slist h2:first-child { margin-top: 0; }
+.srow { display: flex; align-items: center; gap: 16px; width: 100%; height: 68px; padding: 0 18px; border-radius: 8px; box-sizing: border-box; font-weight: 600; text-align: left; }
+.srow .rtitle { flex: 1; }
+.srow .rside { color: #B9B4AA; font-weight: 400; }
+.srow.info { font-weight: 400; color: #B9B4AA; }
+.srow:focus { background: #F4F2EE; color: #0B0B0F; }
+.srow:focus .rside { color: #3A3833; }
+.skeys { position: absolute; left: 1060px; right: 0; top: 84px; }
+.skeys h2 { margin-top: 0; }
+/* no internet bar, and a stream that will not play */
+#offbar { display: none; position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 48px; line-height: 48px; padding: 0 80px; background: #2A1A12; color: #FFB59E; font-size: 20px; font-weight: 600; }
+.offline #offbar { display: block; }
+.bare #offbar { display: none; }
+.pvideo.dead span { display: none; }
+.pvideo.dead { filter: brightness(0.45); }
+.perror { position: absolute; left: 80px; right: 80px; top: 400px; }
+.perror h1 { font-size: 52px; line-height: 62px; font-weight: 800; }
+.perror .meta { margin: 10px 0 30px; color: #D6D2CA; }

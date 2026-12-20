@@ -1,0 +1,24 @@
+{
+ "seasons": [],
+ "info": {
+  "name": "Pretend Mini"
+ },
+ "episodes": [
+  [
+   {
+    "id": "9101",
+    "episode_num": "1",
+    "season": "1",
+    "title": "Part 1"
+   }
+  ],
+  [
+   {
+    "id": "9102",
+    "episode_num": 1,
+    "season": 2,
+    "title": "Part 2"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,343 @@
+// Live TV (R.live): category list with its Filter section | channel list with stars | preview.
+// `.live`: inset 96 80 0 80, padding-top 24, columns 360 / 680 / 640, gap 40 (wider
+// categories than the mockup's 280 / 760, at the user's request).
+import { T, Nav } from "../theme.slint";
+import { VZone, HZone, Focusable, Art } from "../components/base.slint";
+import { Tab } from "../components/controls.slint";
+import { ChanRow, FavButton } from "../components/tiles.slint";
+import { CatVM, QualVM, MCardVM } from "../models.slint";
+import { Vm } from "../state.slint";
+
+// CSS `.cat`: 60px, padding 0 18, radius 8, label left and count right.
+component Cat inherits Focusable {
+    in property <CatVM> vm;
+    height: 60px;
+    border-radius: 8px;
+    background: root.focused ? T.text : (root.vm.on ? T.surface-on : transparent);
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
+        Text {
+            text: root.vm.label;
+            font-size: 24px * T.ts;
+            font-weight: 600;
+            vertical-alignment: center;
+            // one line; a long name ends in "..."
+            overflow: elide;
+            horizontal-stretch: 1;
+            color: root.focused ? T.ground : (root.vm.on ? T.text : T.muted);
+        }
+        if root.vm.dot: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: T.live-red; }
+        }
+        Text {
+            text: root.vm.small;
+            font-size: 18px * T.ts;
+            vertical-alignment: center;
+            color: root.focused ? T.on-white-dim : T.dim;
+        }
+    }
+}
+
+// A quality button under the preview (PC addition, 2026-12-18): 56 high, radius 9, the
+// surface colour, 22px semibold; the Default one has "Default" after its name and a thin
+// outline. Highlighted it turns white, as every button does.
+component QualButton inherits Focusable {
+    in property <QualVM> vm;
+    height: 56px;
+    border-radius: 9px;
+    background: root.focused ? T.text : T.surface;
+    border-width: root.vm.first && !root.focused ? 1.5px : 0px;
+    border-color: #3A3A44;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.vm.label;
+            font-size: 22px * T.ts;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.focused ? T.ground : T.text;
+        }
+        if root.vm.first: Text {
+            text: "Default";
+            font-size: 16px * T.ts;
+            vertical-alignment: center;
+            color: root.focused ? T.on-white-dim : T.dim;
+        }
+    }
+}
+
+// Live TV › Matches (PC addition, 2026-12-18, docs/matches.md): one team line on a card,
+// the logo (36) or the initials in a grey circle, then the name in bold.
+component TeamLine inherits HorizontalLayout {
+    in property <image> logo;
+    in property <bool> has;
+    in property <string> ini;
+    in property <string> name;
+    in property <bool> dark;
+    height: 44px;
+    spacing: 14px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background: root.has ? transparent : (root.dark ? #D9D9DE : T.surface-2);
+            if root.has: Image { width: 36px; height: 36px; source: root.logo; image-fit: contain; }
+            if !root.has: Text { text: root.ini; font-size: 14px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; color: root.dark ? T.ground : T.muted; }
+        }
+    }
+    Text { text: root.name; font-size: 24px * T.ts; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; color: root.dark ? T.ground : T.text; }
+}
+
+// A channel button on a card's bottom line (a match on two or more of the channels)
+component MChan inherits Focusable {
+    in property <string> label;
+    height: 32px;
+    border-radius: 6px;
+    background: root.focused ? T.text : T.surface-2;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text { text: "▶ " + root.label; font-size: 16px * T.ts; font-weight: 600; vertical-alignment: center; color: root.focused ? T.ground : T.text; }
+    }
+}
+
+// A match card: the `surface` colour, 12px corners; competition and LIVE (or the time),
+// the two teams, then the channel and a note under a thin line. White when highlighted.
+component MatchCard inherits Rectangle {
+    in property <MCardVM> vm;
+    property <bool> many: root.vm.chans.length > 1;
+    property <bool> on: top.focused;
+    height: 196px;
+    border-radius: 12px;
+    background: root.on ? T.text : T.surface;
+    // the part that plays the first channel: the whole card, or all but the channel
+    // buttons when there are several (down moves onto them)
+    top := Focusable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.many ? 196px - 48px : 196px;
+        fid: root.vm.fid;
+        zone: "live/matches";
+        border-radius: 12px;
+    }
+    VerticalLayout {
+        padding: 20px;
+        padding-bottom: 0px;
+        spacing: 0px;
+        HorizontalLayout {
+            height: 28px;
+            spacing: 12px;
+            Text { text: root.vm.competition; font-size: 18px * T.ts; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; color: root.on ? T.on-white-dim : T.muted; }
+            if root.vm.live: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: live-t.preferred-width + 20px;
+                    height: 26px;
+                    border-radius: 6px;
+                    background: T.live-red;
+                    live-t := Text { text: "LIVE"; font-size: 15px; font-weight: 800; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if !root.vm.live: Text { text: root.vm.time; font-size: 26px * T.ts; font-weight: 800; vertical-alignment: center; color: root.on ? T.ground : T.text; }
+        }
+        Rectangle { height: 10px; }
+        TeamLine { logo: root.vm.home-logo; has: root.vm.home-has; ini: root.vm.home-ini; name: root.vm.home; dark: root.on; }
+        Rectangle { height: 4px; }
+        TeamLine { logo: root.vm.away-logo; has: root.vm.away-has; ini: root.vm.away-ini; name: root.vm.away; dark: root.on; }
+        Rectangle { height: 10px; }
+        Rectangle { height: 1px; background: root.on ? #D0D0D6 : #2A2A32; }
+        HorizontalLayout {
+            height: 39px;
+            spacing: 8px;
+            if !root.many: Text { text: root.vm.channel; font-size: 18px * T.ts; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; color: root.on ? T.ground : T.text; }
+            if root.many: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                horizontal-stretch: 1;
+                for c in root.vm.chans: VerticalLayout {
+                    alignment: center;
+                    MChan { label: c.label; fid: c.fid; zone: "live/matches"; }
+                }
+            }
+            // with channel buttons there is no room for the note (the LIVE badge or the
+            // time above says it)
+            if !root.many: Text { text: root.vm.note; font-size: 16px * T.ts; vertical-alignment: center; horizontal-alignment: right; color: root.on ? T.on-white-dim : T.dim; }
+        }
+    }
+}
+
+export component LiveScreen inherits Rectangle {
+    // the preview fills what is right of the list, at most 640 wide (1920), and is left out
+    // when less than 400 is left: below a 1680-wide stage
+    property <length> pv-w: min(640px, Nav.stage-w - 80px - 360px - 40px - 680px - 40px - 80px);
+    // categories: `.cats` 960 high, padding 0 12 60, margin 0 -12, gap 6, data-m 80
+    VZone {
+        zid: "live/cats";
+        x: 80px - 12px;
+        y: 96px + 24px;
+        width: 360px + 24px;
+        height: Nav.stage-h - 120px;
+        margin: 80px;
+        pad-left: 12px;
+        pad-right: 12px;
+        pad-bottom: 60px;
+        gap: 6px;
+        for c in Vm.live-cats: VerticalLayout {
+            if c.kind == 1: VerticalLayout {
+                // `.cats h3`: margin 22 18 6 (the 6px column gap adds to the margins)
+                padding-top: 22px;
+                padding-bottom: 6px;
+                padding-left: 18px;
+                Text { text: c.label; font-size: 20px * T.ts; font-weight: 600; height: 26px * T.ts; vertical-alignment: center; color: T.dim; }
+            }
+            if c.kind != 1: Cat { vm: c; fid: c.fid; zone: "live/cats"; }
+        }
+    }
+    // channels: `.chlist` 960 high, padding 0 12 60, margin 0 -12, data-m 100
+    if !Vm.live-matches: VZone {
+        zid: "live/list";
+        x: 80px + 360px + 40px - 12px;
+        y: 96px + 24px;
+        width: 680px + 24px;
+        height: Nav.stage-h - 120px;
+        margin: 100px;
+        pad-left: 12px;
+        pad-right: 12px;
+        pad-bottom: 60px;
+        for r in Vm.live-rows: Rectangle {
+            height: 88px;
+            // `.chwrap`: 1fr | 72px, gap 8
+            ChanRow { x: 0; y: 0; width: parent.width - 80px; vm: r; fid: r.fid; zone: "live/list"; }
+            FavButton { x: parent.width - 72px; y: (88px - 64px) / 2; fid: r.fav-fid; zone: "live/list"; on: r.fav; }
+        }
+        if Vm.live-empty != "": VerticalLayout {
+            padding-top: 24px;
+            Text { text: Vm.live-empty; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.muted; }
+        }
+    }
+    // preview (`.preview`). PC change (2026-12-18): the picture can be pressed (it plays the
+    // Default quality), the line under it is "7 · Nile Sports", and a "Quality" row of buttons
+    // starts the channel in a chosen version. Right from a star moves onto the picture.
+    if !Vm.live-matches && Vm.preview.show && root.pv-w >= 400px: VerticalLayout {
+        x: 80px + 360px + 40px + 680px + 40px;
+        y: 96px + 24px;
+        width: root.pv-w;
+        height: self.preferred-height;
+        alignment: start;
+        pic := Focusable {
+            height: root.pv-w * 9 / 16;
+            fid: Vm.preview.pic-fid;
+            zone: "";
+            border-radius: 10px;
+            if pic.focused: Rectangle {
+                x: -8px;
+                y: -8px;
+                width: pic.width + 16px;
+                height: pic.height + 16px;
+                border-width: 4px;
+                border-color: T.text;
+                border-radius: 18px;
+            }
+            Art {
+                width: pic.width;
+                height: pic.height;
+                c: Vm.preview.color;
+                title: Vm.preview.name;
+                pad: 28px;
+                fs: 48px;
+                lh: 52px;
+            }
+        }
+        Rectangle { height: 22px; }
+        Text { text: Vm.preview.kicker; font-size: 22px * T.ts; height: 29.7px * T.ts; vertical-alignment: center; overflow: elide; color: T.meta; }
+        Rectangle { height: 22px; }
+        Text { text: "Quality"; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; color: T.dim; }
+        Rectangle { height: 10px; }
+        Rectangle {
+            height: Vm.preview.quals-h;
+            for q in Vm.preview.quals: QualButton { x: q.x; y: q.y; width: q.w; vm: q; fid: q.fid; zone: ""; }
+        }
+        Rectangle { height: 22px; }
+        Text { text: Vm.preview.hint; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.dim; }
+    }
+
+    // Matches (PC addition, 2026-12-18): the channel list and preview columns become the
+    // competition filters and a grid of match cards, three to a row, 24 apart.
+    property <length> mx: 80px + 360px + 40px;
+    property <length> mw: Nav.stage-w - root.mx - 80px;
+    property <length> m-top: 96px + 24px + 56px + (Vm.m-stale != "" ? 40px : 12px);
+    if Vm.live-matches: HZone {
+        zid: "live/mfilters";
+        x: root.mx - 6px;
+        y: 96px + 24px;
+        width: root.mw + 12px;
+        height: 56px;
+        plain-wheel: true;
+        chev-size: 48px;
+        pad-left: 6px;
+        pad-right: 6px;
+        for t in Vm.m-filters: VerticalLayout {
+            alignment: center;
+            Tab { fid: t.fid; hzone: "live/mfilters"; label: t.label; on: t.on; filter: true; }
+        }
+    }
+    if Vm.live-matches && Vm.m-stale != "": Text {
+        x: root.mx;
+        y: 96px + 24px + 56px + 8px;
+        height: 26px * T.ts;
+        text: Vm.m-stale;
+        font-size: 18px * T.ts;
+        vertical-alignment: center;
+        color: T.dim;
+    }
+    if Vm.live-matches: VZone {
+        zid: "live/matches";
+        x: root.mx - 12px;
+        y: root.m-top;
+        width: root.mw + 24px;
+        height: Nav.stage-h - root.m-top;
+        margin: 100px;
+        pad-top: 4px;
+        pad-left: 12px;
+        pad-right: 12px;
+        pad-bottom: 60px;
+        for r[i] in Vm.m-rows: VerticalLayout {
+            if r.kind == 0: VerticalLayout {
+                padding-top: i == 0 ? 0px : 16px;
+                padding-bottom: 14px;
+                Text { text: r.title; font-size: 24px * T.ts; font-weight: 700; height: 32px * T.ts; vertical-alignment: center; color: T.text; }
+            }
+            if r.kind == 1: HorizontalLayout {
+                padding-bottom: 24px;
+                spacing: 24px;
+                alignment: start;
+                for c in r.cards: MatchCard { width: (root.mw - 48px) / 3; vm: c; }
+            }
+        }
+        if Vm.m-message != "": VerticalLayout {
+            padding-top: 24px;
+            spacing: 20px;
+            alignment: start;
+            Text { text: Vm.m-message; font-size: 24px * T.ts; height: 32.4px * T.ts; vertical-alignment: center; color: T.muted; }
+            if Vm.m-retry-fid != "": HorizontalLayout {
+                alignment: start;
+                retry := Focusable {
+                    fid: Vm.m-retry-fid;
+                    zone: "live/matches";
+                    height: 56px;
+                    width: retry-t.preferred-width + 48px;
+                    border-radius: 9px;
+                    background: retry.focused ? T.text : T.surface;
+                    retry-t := Text { text: "Try again"; font-size: 22px * T.ts; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; color: retry.focused ? T.ground : T.text; }
+                }
+            }
+        }
+    }
+}

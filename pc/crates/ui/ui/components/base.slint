@@ -1,0 +1,438 @@
+// Building blocks every other component uses: focusable control, scrolling areas,
+// progress bar, icons, the colour tile with its two soft shapes, ellipses, focus ring.
+import { T, Nav } from "../theme.slint";
+import { Api } from "../state.slint";
+
+// The mouse's Back side button (PC addition, 2026-12-18): Slint hands a press only to the
+// touch area under the pointer, so every touch area passes it on here. True when it was one.
+// It acts on release, as a click does: the screen it goes back to then takes no hover from
+// that same press.
+export global MouseBack {
+    public function take(e: PointerEvent) -> bool {
+        if e.button == PointerEventButton.back {
+            if e.kind == PointerEventKind.up { Api.mouse-back(); }
+            return true;
+        }
+        return false;
+    }
+}
+
+// A control the focus engine can move to. Reports its rectangle when created and when it moves,
+// activates on click, takes the focus on hover (as the mockup's mouseover does).
+export component Focusable inherits Rectangle {
+    in property <string> fid;
+    in property <string> zone;
+    in property <string> hzone;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    // push the rectangle when created and whenever it moves (scrolling, layout)
+    function send() {
+        if root.fid != "" {
+            Nav.report(root.fid, root.zone, root.hzone, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    init => { root.send(); }
+    // Nav.epoch goes up when everything must report again (the app starts listening)
+    property <int> epoch: Nav.epoch;
+    changed epoch => { root.send(); }
+    changed absolute-position => { root.send(); }
+    changed width => { root.send(); }
+    changed height => { root.send(); }
+    changed fid => { root.send(); }
+    // in a sideways row a press that moves more than 8px drags the row and opens nothing
+    property <bool> dragged;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if MouseBack.take(e) { return; }
+            if e.kind == PointerEventKind.down { root.dragged = false; }
+        }
+        moved => {
+            // the control moves with the row, so this is the movement since the last step
+            if root.hzone != "" && self.pressed && (root.dragged || abs(self.mouse-x - self.pressed-x) > 8px) {
+                root.dragged = true;
+                Nav.drag(root.hzone, self.mouse-x - self.pressed-x);
+            }
+        }
+        clicked => {
+            if !root.dragged { Nav.activate(root.fid); }
+        }
+        changed has-hover => {
+            if self.has-hover { Nav.hover(root.fid); }
+        }
+    }
+}
+
+// A scrolling area: CSS `.scroll` (vertical). The offset lives in Rust so the focus engine
+// can keep the focused control in view, using the same margin (data-m) as the mockup.
+export component VZone inherits Rectangle {
+    in property <string> zid;
+    in property <length> margin: 150px;        // data-m, default 150 as in setFocus()
+    in property <length> pad-top: 0px;
+    in property <length> pad-bottom: 0px;
+    in property <length> pad-left: 0px;
+    in property <length> pad-right: 0px;
+    in property <length> gap: 0px;
+    // PC addition (2026-12-18): once scrolled, the top edge of what shows moves down by up to
+    // this much (following the first pixels of scrolling), so content scrolled up stops short
+    // of what sits above the area; unscrolled, the whole area shows (the poster grid's room
+    // for the enlarged first row). 0 = the edge stays put.
+    in property <length> scrolled-inset: 0px;
+    clip: true;
+    property <length> off: Nav.scroll-of(root.zid, Nav.scroll-rev);
+    property <length> inset: clamp(root.off, 0px, root.scrolled-inset);
+    out property <length> content-height: inner.preferred-height;
+    function send() {
+        Nav.report-zone(root.zid, false, root.margin, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.width, inner.preferred-height);
+    }
+    init => { root.send(); }
+    // Nav.epoch goes up when everything must report again (the app starts listening)
+    property <int> epoch: Nav.epoch;
+    changed epoch => { root.send(); }
+    changed absolute-position => { root.send(); }
+    changed height => { root.send(); }
+    changed content-height => { root.send(); }
+    TouchArea {
+        scroll-event(e) => {
+            Nav.wheel(root.zid, e.delta-x, e.delta-y);
+            accept
+        }
+        pointer-event(e) => { if MouseBack.take(e) { return; } }
+    }
+    Rectangle {
+        x: 0;
+        y: root.inset;
+        width: root.width;
+        height: root.height - root.inset;
+        clip: true;
+        inner := VerticalLayout {
+            x: 0;
+            y: -root.off - root.inset;
+            width: root.width;
+            height: self.preferred-height;
+            alignment: start;
+            padding-top: root.pad-top;
+            padding-bottom: root.pad-bottom;
+            padding-left: root.pad-left;
+            padding-right: root.pad-right;
+            spacing: root.gap;
+            @children
+        }
+    }
+}
+
+// The round button in a sideways row's fade: mouse only (the keys move the focus instead).
+export component Chevron inherits Rectangle {
+    in property <length> size: 56px;
+    in property <bool> right;
+    callback clicked();
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: t.has-hover ? T.text : rgba(20, 20, 26, 0.86);
+    border-width: 1px;
+    border-color: rgba(244, 242, 238, 0.22);
+    Path {
+        width: root.size * 0.43;
+        height: root.size * 0.43;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: t.has-hover ? T.ground : T.text;
+        stroke-width: root.size * 3 / 56;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: root.right ? "M 9 5 L 16 12 L 9 19" : "M 15 5 L 8 12 L 15 19";
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if MouseBack.take(e) { return; } }
+    }
+}
+
+// A row that scrolls sideways (version 3, one design for all of them): the filter rows of
+// Movies and Series and the rows of Home. No scroll bar: an edge with more beyond it fades
+// into the ground (`fade`, 80px), and with the mouse over the row a round chevron button
+// sits in that fade and scrolls one visible page. A sideways wheel and Shift+wheel scroll
+// the row (a plain wheel too when `plain-wheel` is set); pressing and dragging scrolls it.
+// Keys keep the focused control 60px from the edges (`Registry::scroll_into_view`).
+export component HZone inherits Rectangle {
+    in property <string> zid;
+    in property <length> gap: 8px;
+    in property <length> pad-left: 0px;
+    in property <length> pad-right: 0px;
+    in property <length> pad-top: 0px;
+    in property <length> pad-bottom: 0px;
+    in property <bool> plain-wheel;
+    in property <length> fade: 80px;
+    in property <color> ground: T.ground;
+    // the chevrons' centre, from the top (default: the middle)
+    in property <length> chev-y: root.height / 2;
+    in property <length> chev-size: 56px;
+    out property <length> content-height: inner.preferred-height;
+    clip: true;
+    property <length> off: Nav.scroll-of(root.zid, Nav.scroll-rev);
+    property <length> content-width: inner.preferred-width;
+    out property <bool> more-left: root.off > 0.5px;
+    out property <bool> more-right: root.off < root.content-width - root.width - 0.5px;
+    function send() {
+        Nav.report-zone(root.zid, true, 60px, root.absolute-position.x, root.absolute-position.y, root.width, root.height, inner.preferred-width, root.height);
+    }
+    init => { root.send(); }
+    // Nav.epoch goes up when everything must report again (the app starts listening)
+    property <int> epoch: Nav.epoch;
+    changed epoch => { root.send(); }
+    changed absolute-position => { root.send(); }
+    changed width => { root.send(); }
+    changed content-width => { root.send(); }
+    // the row's controls sit inside this area, so it sees the mouse over them too (hover
+    // for the chevrons) and gets the wheel they leave alone
+    property <length> last-x;
+    ta := TouchArea {
+        scroll-event(e) => {
+            if e.delta-x != 0 {
+                Nav.wheel(root.zid, e.delta-x, 0);
+                return accept;
+            }
+            if e.modifiers.shift || root.plain-wheel {
+                Nav.wheel(root.zid, e.delta-y, 0);
+                return accept;
+            }
+            reject
+        }
+        // a drag that starts between the controls
+        pointer-event(e) => {
+            if MouseBack.take(e) { return; }
+            if e.kind == PointerEventKind.down { root.last-x = self.mouse-x; }
+        }
+        moved => {
+            if self.pressed {
+                Nav.drag(root.zid, self.mouse-x - root.last-x);
+                root.last-x = self.mouse-x;
+            }
+        }
+        inner := HorizontalLayout {
+            x: -root.off;
+            // a chevron's page scrolls with a short ease; keys, wheel and drag follow at once
+            animate x { duration: Nav.easing == root.zid ? 300ms : 0ms; easing: ease-out; }
+            y: 0;
+            height: root.height;
+            width: self.preferred-width;
+            alignment: start;
+            spacing: root.gap;
+            padding-left: root.pad-left;
+            padding-right: root.pad-right;
+            padding-top: root.pad-top;
+            padding-bottom: root.pad-bottom;
+            @children
+        }
+        // inside the area, so the mouse on a chevron still counts as over the row
+        if root.more-left: Rectangle {
+            x: 0;
+            width: root.fade;
+            height: root.height;
+            background: @linear-gradient(90deg, root.ground 0%, root.ground.transparentize(1) 100%);
+        }
+        if root.more-right: Rectangle {
+            x: root.width - root.fade;
+            width: root.fade;
+            height: root.height;
+            background: @linear-gradient(90deg, root.ground.transparentize(1) 0%, root.ground 100%);
+        }
+        if ta.has-hover && root.more-left: Chevron {
+            x: (root.fade - root.chev-size) / 2;
+            y: root.chev-y - root.chev-size / 2;
+            size: root.chev-size;
+            right: false;
+            clicked => { Nav.page(root.zid, -1); }
+        }
+        if ta.has-hover && root.more-right: Chevron {
+            x: root.width - root.fade + (root.fade - root.chev-size) / 2;
+            y: root.chev-y - root.chev-size / 2;
+            size: root.chev-size;
+            right: true;
+            clicked => { Nav.page(root.zid, 1); }
+        }
+    }
+}
+
+// CSS `.bar`: 5px track #2B2B33, coral fill, radius 3, overflow hidden.
+export component Bar inherits Rectangle {
+    in property <float> pct;                   // 0..100
+    in property <color> track: T.surface-2;
+    in property <length> radius: 3px;
+    height: 5px;
+    border-radius: root.radius;
+    background: root.track;
+    clip: true;
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        width: parent.width * clamp(root.pct, 0, 100) / 100;
+        background: T.coral;
+    }
+}
+
+// An ellipse (CSS border-radius: 50% on a box that is not square).
+export component Ellipse inherits Path {
+    in property <color> tint;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    fill: root.tint;
+    stroke-width: 0px;
+    commands: "M 0 50 A 50 50 0 1 0 100 50 A 50 50 0 1 0 0 50 Z";
+}
+
+// The mockup's icons (IC in big-screen.js and STAR), same paths on a 24-unit box.
+// Stroke icons draw with stroke-width 2 in that box, so the line scales with the size.
+// heart, heart-on and cross are PC additions (the buttons on an enlarged tile); gear, rewind,
+// forward, list and layers too (the player's buttons).
+// refresh, check and warn: the top bar's refresh button (PC addition).
+// rewind10, forward10, volume and muted: the player's icon-only buttons (PC addition,
+// 2026-12-18); the two seek icons are rewind and forward with "10" in the middle.
+export enum IconKind { none, search, play, pause, back, home, tv, film, series, prev, next, star, star-on, heart, heart-on, cross, gear, rewind, forward, list, layers, refresh, check, warn, rewind10, forward10, volume, muted }
+
+export component Icon inherits Rectangle {
+    in property <IconKind> kind;
+    in property <color> tint: T.text;
+    in property <length> size: 24px;
+    width: root.kind == IconKind.none ? 0px : root.size;
+    height: root.size;
+    property <bool> ten: root.kind == IconKind.rewind10 || root.kind == IconKind.forward10;
+    property <bool> stroked: root.kind == IconKind.search || root.kind == IconKind.back || root.kind == IconKind.home || root.kind == IconKind.tv || root.kind == IconKind.film || root.kind == IconKind.series || root.kind == IconKind.star || root.kind == IconKind.star-on || root.kind == IconKind.heart || root.kind == IconKind.heart-on || root.kind == IconKind.cross || root.kind == IconKind.gear || root.kind == IconKind.rewind || root.kind == IconKind.forward || root.kind == IconKind.list || root.kind == IconKind.layers || root.kind == IconKind.refresh || root.kind == IconKind.check || root.kind == IconKind.warn || root.line;
+    property <bool> filled: (!root.stroked || root.kind == IconKind.star-on || root.kind == IconKind.heart-on) && root.kind != IconKind.cross && !root.line;
+    property <bool> line: root.kind == IconKind.gear || root.kind == IconKind.rewind || root.kind == IconKind.forward || root.kind == IconKind.list || root.kind == IconKind.layers || root.kind == IconKind.refresh || root.kind == IconKind.check || root.kind == IconKind.warn || root.ten || root.kind == IconKind.volume || root.kind == IconKind.muted;
+    if root.kind != IconKind.none: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.filled ? root.tint : transparent;
+        stroke: root.stroked ? root.tint : transparent;
+        stroke-width: root.stroked ? root.size * 2 / 24 : 0px;
+        stroke-line-join: (root.kind == IconKind.star || root.kind == IconKind.star-on || root.kind == IconKind.heart || root.kind == IconKind.heart-on || root.line) ? round : miter;
+        stroke-line-cap: (root.kind == IconKind.cross || root.line) ? round : butt;
+        commands: root.kind == IconKind.search ? "M 18 11 A 7 7 0 1 1 4 11 A 7 7 0 1 1 18 11 Z M 20 20 L 16 16"
+            : root.kind == IconKind.play ? "M 7 5 L 19 12 L 7 19 Z"
+            : root.kind == IconKind.pause ? "M 6 5 H 10 V 19 H 6 Z M 14 5 H 18 V 19 H 14 Z"
+            : root.kind == IconKind.back ? "M 19 12 H 5 M 11 6 L 5 12 L 11 18"
+            : root.kind == IconKind.home ? "M 4 11 L 12 4 L 20 11 V 20 H 15 V 14 H 9 V 20 H 4 Z"
+            : root.kind == IconKind.tv ? "M 5 5 H 19 A 2 2 0 0 1 21 7 V 15 A 2 2 0 0 1 19 17 H 5 A 2 2 0 0 1 3 15 V 7 A 2 2 0 0 1 5 5 Z M 8 21 H 16"
+            : root.kind == IconKind.film ? "M 6 4 H 18 A 2 2 0 0 1 20 6 V 18 A 2 2 0 0 1 18 20 H 6 A 2 2 0 0 1 4 18 V 6 A 2 2 0 0 1 6 4 Z M 9 4 V 20 M 15 4 V 20"
+            : root.kind == IconKind.series ? "M 5 7 H 15 A 2 2 0 0 1 17 9 V 17 A 2 2 0 0 1 15 19 H 5 A 2 2 0 0 1 3 17 V 9 A 2 2 0 0 1 5 7 Z M 7 4 H 21 V 16"
+            : root.kind == IconKind.prev ? "M 6 5 H 8 V 19 H 6 Z M 20 5 V 19 L 9 12 Z"
+            : root.kind == IconKind.next ? "M 16 5 H 18 V 19 H 16 Z M 4 5 V 19 L 15 12 Z"
+            : (root.kind == IconKind.heart || root.kind == IconKind.heart-on) ? "M 12 20 C 12 20 3 14.6 3 8.8 A 4.6 4.6 0 0 1 12 6.6 A 4.6 4.6 0 0 1 21 8.8 C 21 14.6 12 20 12 20 Z"
+            : root.kind == IconKind.cross ? "M 6.5 6.5 L 17.5 17.5 M 17.5 6.5 L 6.5 17.5"
+            : root.kind == IconKind.gear ? "M 19.36 10.11 L 21.89 10.50 L 21.89 13.50 L 19.36 13.89 L 18.54 15.87 L 20.05 17.93 L 17.93 20.05 L 15.87 18.54 L 13.89 19.36 L 13.50 21.89 L 10.50 21.89 L 10.11 19.36 L 8.13 18.54 L 6.07 20.05 L 3.95 17.93 L 5.46 15.87 L 4.64 13.89 L 2.11 13.50 L 2.11 10.50 L 4.64 10.11 L 5.46 8.13 L 3.95 6.07 L 6.07 3.95 L 8.13 5.46 L 10.11 4.64 L 10.50 2.11 L 13.50 2.11 L 13.89 4.64 L 15.87 5.46 L 17.93 3.95 L 20.05 6.07 L 18.54 8.13 Z M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z"
+            : root.kind == IconKind.rewind ? "M 3.5 4 V 9 H 8.5 M 4 9 A 8.5 8.5 0 1 1 3.6 14.5"
+            : root.kind == IconKind.forward ? "M 20.5 4 V 9 H 15.5 M 20 9 A 8.5 8.5 0 1 0 20.4 14.5"
+            : root.kind == IconKind.list ? "M 9 6 H 20 M 9 12 H 20 M 9 18 H 20 M 4.5 6 H 4.6 M 4.5 12 H 4.6 M 4.5 18 H 4.6"
+            : root.kind == IconKind.layers ? "M 12 3.5 L 21 8 L 12 12.5 L 3 8 Z M 3 12.5 L 12 17 L 21 12.5 M 3 16.5 L 12 21 L 21 16.5"
+            : root.kind == IconKind.refresh ? "M 20 11 A 8.1 8.1 0 0 0 4.5 9 M 4 5 V 9 H 8 M 4 13 A 8.1 8.1 0 0 0 19.5 15 M 20 19 V 15 H 16"
+            : root.kind == IconKind.check ? "M 5 12.5 L 10 17.5 L 19 7"
+            : root.kind == IconKind.warn ? "M 12 4 L 21 19.5 H 3 Z M 12 10 V 14 M 12 17 V 17.1"
+            : root.kind == IconKind.rewind10 ? "M 2.5 3 V 8.5 H 8 M 3 8.5 A 9.5 9.5 0 1 1 2.6 15"
+            : root.kind == IconKind.forward10 ? "M 21.5 3 V 8.5 H 16 M 21 8.5 A 9.5 9.5 0 1 0 21.4 15"
+            : root.kind == IconKind.volume ? "M 3.5 9 H 7.5 L 12.5 5 V 19 L 7.5 15 H 3.5 Z M 16 9 A 4 4 0 0 1 16 15 M 18.5 6 A 8 8 0 0 1 18.5 18"
+            : root.kind == IconKind.muted ? "M 3.5 9 H 7.5 L 12.5 5 V 19 L 7.5 15 H 3.5 Z M 16 9.5 L 21 14.5 M 21 9.5 L 16 14.5"
+            : "M 12 3.5 L 14.6 8.9 L 20.5 9.7 L 16.2 13.8 L 17.2 19.6 L 12 16.9 L 6.8 19.6 L 7.8 13.8 L 3.5 9.7 L 9.4 8.9 Z";
+    }
+    // the "10" in the middle of the seek icons
+    if root.ten: Text {
+        width: root.size;
+        height: root.size;
+        text: "10";
+        font-size: root.size * 0.34;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.tint;
+    }
+}
+
+// CSS `.art`: the colour tile used in place of a poster, with the two soft shapes
+// (::before light circle top right, ::after dark ellipse along the bottom) and the
+// title in the bottom-left corner. A poster picture, when there is one, covers it.
+export component Art inherits Rectangle {
+    in property <color> c;
+    in property <string> title;
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <length> pad: 18px;
+    in property <length> fs: 30px;
+    in property <length> lh: 32px;
+    in property <length> radius: 10px;
+    background: root.c;
+    border-radius: root.radius;
+    clip: true;
+    // ::before  right: -20%; top: -30%; width: 70%; aspect-ratio: 1
+    Rectangle {
+        width: root.width * 0.7;
+        height: self.width;
+        x: root.width * 0.5;
+        y: -root.height * 0.3;
+        border-radius: self.width / 2;
+        background: rgba(255, 255, 255, 0.08);
+    }
+    // ::after  left: -10%; bottom: -45%; width: 120%; height: 70%
+    Ellipse {
+        x: -root.width * 0.1;
+        y: root.height * 0.75;
+        width: root.width * 1.2;
+        height: root.height * 0.7;
+        tint: rgba(0, 0, 0, 0.22);
+    }
+    label := Text {
+        x: root.pad;
+        width: root.width - 2 * root.pad;
+        y: root.height - root.pad - self.height;
+        text: root.title;
+        font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+        // part of the picture, like a real poster's lettering: it keeps its size at every
+        // Text size (Settings › Display)
+        font-size: root.fs;
+        font-weight: 800;
+        color: T.text;
+        wrap: word-wrap;
+        vertical-alignment: bottom;
+    }
+    if root.has-poster: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: root.poster;
+        image-fit: cover;
+    }
+}
+
+// The 4px focus outline drawn 4px outside a box (CSS outline + outline-offset: 4px).
+export component Ring inherits Rectangle {
+    in property <length> radius: 10px;
+    in property <color> tint: T.text;
+    in property <length> tw;           // size of the box the ring goes round
+    in property <length> th;
+    x: -8px;
+    y: -8px;
+    width: root.tw + 16px;
+    height: root.th + 16px;
+    border-width: 4px;
+    border-color: root.tint;
+    border-radius: root.radius + 8px;
+    background: transparent;
+}
+
+// Lies under an open panel or menu and over everything else: a press on it closes the panel
+// (Api.pressed-outside). Draws nothing.
+export component Outside inherits TouchArea {
+    callback press-down();
+    pointer-event(e) => {
+        // the mouse's Back side button is Back, which closes the panel itself
+        if MouseBack.take(e) { return; }
+        if e.kind == PointerEventKind.down {
+            root.press-down();
+        }
+    }
+}

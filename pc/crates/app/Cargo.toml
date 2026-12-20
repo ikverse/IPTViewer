@@ -1,0 +1,33 @@
+[package]
+name = "iptviewer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "IPTViewer for PC: the core, player and screens joined into one program"
+publish = false
+
+[lib]
+name = "iptviewer_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "iptviewer"
+path = "src/main.rs"
+
+[dependencies]
+iptviewer-core = { path = "../../../core" }
+iptviewer-player = { path = "../player" }
+iptviewer-ui = { path = "../ui" }
+# Pinned to the versions the three parts already use.
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+serde_json = "=1.0.157"
+ureq = { version = "=3.6.0", default-features = false, features = ["native-tls-no-default", "gzip"] }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+# Windows' media controls, for headphone and keyboard media buttons (the version already in
+# the build).
+windows = { version = "=0.62.2", features = ["Foundation", "Media", "Win32_Foundation", "Win32_System_WinRT"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_Controls_Dialogs"] }
+
+[build-dependencies]
+# Puts brand/icon.ico inside iptviewer.exe (build.rs); uses Windows' own resource compiler.
+winresource = "=0.1.34"

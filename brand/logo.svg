@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 120" role="img" aria-label="IPTViewer">
+  <!-- IPTViewer wordmark. Font: Manrope (800 for IPTV, 400 for iewer). Colours: #F4F2EE text, #FF5A3C for the shared V. For use on the dark ground #0B0B0F. -->
+  <text x="10" y="92" font-family="Manrope, 'Segoe UI', sans-serif" font-size="96" letter-spacing="-2.5" fill="#F4F2EE"><tspan font-weight="800">IPT</tspan><tspan font-weight="800" fill="#FF5A3C">V</tspan><tspan font-weight="400" letter-spacing="-2">iewer</tspan></text>
+</svg>

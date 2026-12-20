@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The brand's ground (brand/README.md) from the first frame, before Compose draws.
+         The app's own Cinema theme is drawn by Compose; no Material look, no wallpaper colours. -->
+    <color name="cinema_ground">#0B0B0F</color>
+
+    <style name="Theme.IPTViewer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/cinema_ground</item>
+        <item name="android:colorBackground">@color/cinema_ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

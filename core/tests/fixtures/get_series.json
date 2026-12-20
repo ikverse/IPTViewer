@@ -1,0 +1,22 @@
+[
+ {
+  "num": 1,
+  "name": "مسلسل تجريبي 2026 HD",
+  "series_id": "301",
+  "cover": "http://img.example.test/c1.jpg",
+  "plot": null,
+  "cast": "",
+  "genre": null,
+  "releaseDate": "2026-02-01",
+  "rating": "0",
+  "last_modified": "1765000000",
+  "category_id": "30"
+ },
+ {
+  "num": 2,
+  "name": "Pretend Saga",
+  "series_id": 302,
+  "category_id": "31",
+  "rating_5based": "4.0"
+ }
+]

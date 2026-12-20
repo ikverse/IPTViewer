@@ -1,0 +1,110 @@
+// Movies, Series and My list (R.library, R.mylist): title with count, the filter names,
+// the value row that slides open under them, and the poster grid.
+// `.library`: inset 96 80 0 80, padding-top 16, flex column.
+import { T, Nav } from "../theme.slint";
+import { VZone, HZone, Outside } from "../components/base.slint";
+import { Tab } from "../components/controls.slint";
+import { PosterTile } from "../components/tiles.slint";
+import { Vm, Api } from "../state.slint";
+
+export component LibraryScreen inherits Rectangle {
+    property <bool> has-filters: Vm.lib-filters.length > 0;
+    // the value row: 12px gap + 56px, sliding in over 0.22s (`@keyframes valuesin`)
+    property <length> values-h: Vm.lib-values-show ? 68px : 0px;
+    animate values-h { duration: 220ms; easing: ease-out; }
+    // 12px above the filter names, between them and the value row, and under the bottom row
+    // before the posters, open or closed (2026-12-15, the user's spacing; the mockup had 4,
+    // 6 and 20). The grid's own 20px top padding (room for the enlarged poster) is above
+    // the posters, so the grid starts 8px higher than the bottom row's end.
+    property <length> grid-top: 96px + 16px + 65px + (root.has-filters ? 12px + 56px + 12px - 20px : 0px) + root.values-h;
+
+    // h1 44/56 800 with `small` 22px dim, 18px after it, on the same baseline. The small
+    // text on the shared baseline makes the browser's line box 65px, measured in the mockup.
+    HorizontalLayout {
+        x: 80px;
+        y: 96px + 16px;
+        height: 56px;
+        spacing: 18px;
+        alignment: start;
+        Text { text: Vm.lib-title; font-size: 44px * T.ts; font-weight: 800; vertical-alignment: center; color: T.text; }
+        VerticalLayout {
+            // align the small text's baseline with the title's (44px vs 22px type)
+            padding-top: 15px;
+            Text { text: Vm.lib-small; font-size: 22px * T.ts; vertical-alignment: center; color: T.dim; }
+        }
+    }
+    // `.tabs.filters`: margin-top 4, margin 0 -6 / padding 0 6, scrolls sideways. Both rows
+    // end at the grid's right edge (its last column), and a plain wheel scrolls them sideways.
+    if root.has-filters: HZone {
+        zid: "lib/filters";
+        x: 80px - 6px;
+        y: 96px + 16px + 65px + 12px;
+        width: Nav.poster-span + 12px;
+        height: 56px;
+        plain-wheel: true;
+        chev-size: 48px;
+        pad-left: 6px;
+        pad-right: 6px;
+        for t in Vm.lib-filters: VerticalLayout {
+            alignment: center;
+            Tab { fid: t.fid; hzone: "lib/filters"; label: t.label; on: t.on; open: t.open; filter: true; }
+        }
+    }
+    if root.has-filters && root.values-h > 0: HZone {
+        zid: "lib/values";
+        x: 80px - 6px;
+        y: 96px + 16px + 65px + 12px + 56px + 12px - (68px - root.values-h) * 14 / 68;
+        width: Nav.poster-span + 12px;
+        height: 56px;
+        plain-wheel: true;
+        chev-size: 48px;
+        opacity: root.values-h / 68px;
+        pad-left: 6px;
+        pad-right: 6px;
+        for t in Vm.lib-values: VerticalLayout {
+            alignment: center;
+            Tab { fid: t.fid; hzone: "lib/values"; label: t.label; small: t.small; on: t.on; filter: true; }
+        }
+    }
+    // `.grid`: the rest of the height, padding 20 14 80, margin 0 -14, data-m 140; 8 columns, gap 24
+    VZone {
+        zid: "lib/grid";
+        x: 80px - 14px;
+        y: root.grid-top;
+        width: Nav.stage-w - 160px + 28px;
+        height: Nav.stage-h - root.grid-top;
+        margin: 140px;
+        pad-top: 20px;
+        // once scrolled, posters stop 8px under the filters instead of running over their
+        // bottom edge (2026-12-18)
+        scrolled-inset: 16px;
+        pad-bottom: 80px;
+        pad-left: 14px;
+        pad-right: 14px;
+        gap: 24px;
+        // the rows above the built ones (version 3: only rows near the view are built)
+        if Vm.lib-pad-top > 0: Rectangle { height: Vm.lib-pad-top; }
+        for row in Vm.lib-rows: HorizontalLayout {
+            spacing: 24px;
+            alignment: start;
+            for p in row.items: PosterTile { width: (1760px - 7 * 24px) / 8; vm: p; fid: p.fid; zone: "lib/grid"; }
+        }
+        if Vm.lib-pad-bottom > 0: Rectangle { height: Vm.lib-pad-bottom; }
+        if Vm.lib-empty != "": VerticalLayout {
+            padding-top: 24px;
+            Text { text: Vm.lib-empty; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.muted; }
+        }
+    }
+    // the value row is open: a press on the title or the grid closes it (the filter names
+    // still switch it to another filter)
+    if Vm.lib-values-show: Outside {
+        y: 0;
+        height: 96px + 16px + 65px + 12px;
+        press-down => { Api.pressed-outside(); }
+    }
+    if Vm.lib-values-show: Outside {
+        y: root.grid-top;
+        height: Nav.stage-h - root.grid-top;
+        press-down => { Api.pressed-outside(); }
+    }
+}

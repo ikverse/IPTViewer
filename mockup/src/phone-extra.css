@@ -1,0 +1,34 @@
+/* real data: posters over the colour tiles, title under each poster; Guide is not in the bar */
+#pnav { grid-template-columns: repeat(4, 1fr); }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; z-index: 2; }
+.cap.name { color: #F4F2EE; font-weight: 600; font-size: 13px; }
+.cap + .cap { margin-top: 1px; }
+.heroart { background: var(--c); }
+.heroart img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 15%; }
+.heroart .fade { height: 300px; background: linear-gradient(to bottom, rgba(11,11,15,0), rgba(11,11,15,0.85) 45%, #0B0B0F 90%); }
+.dtitle { font-size: 24px; line-height: 30px; font-weight: 800; margin: 2px 0 4px; }
+.from { overflow: hidden; text-overflow: ellipsis; }
+header.bar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet { scrollbar-width: none; }
+.sheet::-webkit-scrollbar { display: none; }
+/* filter values open as a second row under the filter names */
+.filters .tab.open { box-shadow: inset 0 -3px #FF5A3C; }
+.values { margin-top: 6px; }
+.values .tab small { margin-left: 7px; font-size: 12px; font-weight: 400; color: #8E8A82; }
+.values.slide { animation: valuesin 0.22s ease-out; }
+@keyframes valuesin { from { height: 0; margin-top: 0; opacity: 0; transform: translateY(-10px); } to { height: 46px; margin-top: 6px; opacity: 1; transform: none; } }
+/* where I left off: a picture with a progress bar on each episode */
+.ep { grid-template-columns: 96px 30px minmax(0, 1fr) auto; height: 66px; padding: 0 10px 0 6px; }
+.ep .num { text-align: center; }
+.thumb { display: block; position: relative; width: 96px; height: 54px; border-radius: 5px; overflow: hidden; background: var(--c); }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ep .thumb i.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0; background: rgba(0,0,0,0.55); z-index: 3; }
+.cta { white-space: nowrap; }
+.actions .cta { padding-left: 14px; padding-right: 14px; }
+/* skip intro / next episode: shows at the marked times */
+.pskip { margin-top: 14px; }
+.pskip .cta { width: 100%; justify-content: center; }
+/* IPTViewer wordmark: bold IPTV, light iewer, the shared V in coral */
+.logo { letter-spacing: -0.02em; }
+.logo b { color: #FF5A3C; font-weight: 800; }
+.logo span { font-weight: 400; }

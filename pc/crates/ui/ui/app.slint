@@ -1,0 +1,228 @@
+// The stage (#stage) fills the window at any shape: the scale is
+// k = min(window height / 1080, window width / 1440) and the stage is the window size / k,
+// so it is never narrower than 1440 or lower than 1080 design pixels, and exactly
+// 1920x1080 at 16:9 (like fit() in big-screen.js there). Two ways, because the renderers
+// differ:
+//   scale-by-transform true  (FemtoVG, the real app): the stage gets transform-scale k
+//       about its centre; the window keeps the system DPI.
+//   scale-by-transform false (software renderer, headless pictures and tests): the software
+//       renderer ignores transform-scale, so Rust sets the window's scale factor instead.
+import { T, Nav } from "theme.slint";
+import { Vm, Api, Events } from "state.slint";
+import { TopBar } from "components/topbar.slint";
+import { Toast } from "components/controls.slint";
+import { HomeScreen } from "screens/home.slint";
+import { LiveScreen } from "screens/live.slint";
+import { LibraryScreen } from "screens/library.slint";
+import { DetailScreen } from "screens/detail.slint";
+import { SearchScreen } from "screens/search.slint";
+import { SettingsScreen } from "screens/settings.slint";
+import { LoginScreen, AccountScreen, SyncScreen, ExpiredScreen, ProvidersScreen } from "screens/auth.slint";
+import { WinButtons, DragArea, ResizeEdges } from "components/window.slint";
+import { PlayerScreen, SidePanel } from "screens/player.slint";
+import { ResLine } from "components/lists.slint";
+import { Cta } from "components/controls.slint";
+import { Outside, MouseBack } from "components/base.slint";
+
+export { T, Nav, Vm, Api, Events }
+export * from "models.slint";
+
+export component AppWindow inherits Window {
+    in property <bool> scale-by-transform;
+    // the window size in design pixels (headless, the window's scale factor is already k)
+    property <float> fit-k: max(0.0001, min(root.height / 1080px, root.width / 1440px));
+    out property <length> stage-w: root.width / root.fit-k;
+    out property <length> stage-h: root.height / root.fit-k;
+    out property <float> stage-k: root.scale-by-transform ? root.fit-k : 1;
+    // the player is drawing real video under the window: leave its area transparent
+    property <bool> video-on: Vm.video-underlay && Vm.player.show;
+    // screens with no top bar (`.bare`)
+    property <bool> bare: Vm.screen == "login" || Vm.screen == "account" || Vm.screen == "sync" || Vm.screen == "expired" || Vm.screen == "providers";
+    title: "IPTViewer";
+    // taskbar and Alt+Tab icon (the .exe file's own icon is set by the app crate's build.rs)
+    icon: @image-url("../../../../brand/icon.png");
+    // the app draws its own window buttons (Vm.frameless); the sample gallery keeps the frame
+    no-frame: Vm.frameless;
+    background: root.video-on ? transparent : #000;
+    default-font-family: T.font;
+    default-font-size: 24px * T.ts;
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+    min-width: 480px;
+    min-height: 270px;
+    forward-focus: keys;
+    callback size-changed();
+    changed width => { root.size-changed(); root.sync-stage(); }
+    changed height => { root.size-changed(); root.sync-stage(); }
+
+    // tell the focus engine where the stage is (window coordinates of its top left, and scale)
+    function sync-stage() {
+        Nav.stage-scale = root.stage-k;
+        Nav.stage-w = root.stage-w;
+        Nav.stage-h = root.stage-h;
+        Nav.stage-x = root.width / 2 - root.stage-w / 2 * root.stage-k;
+        Nav.stage-y = root.height / 2 - root.stage-h / 2 * root.stage-k;
+    }
+    init => { root.sync-stage(); }
+    changed stage-k => { root.sync-stage(); }
+    changed stage-w => { root.sync-stage(); }
+    changed stage-h => { root.sync-stage(); }
+
+    // the keyboard goes to the sign-in field that has the focus, and back here otherwise
+    property <string> nav-focused: Nav.focused;
+    changed nav-focused => {
+        if !(root.nav-focused == "login/lg-name" || root.nav-focused == "login/lg-url" || root.nav-focused == "login/lg-user" || root.nav-focused == "login/lg-pass" || root.nav-focused == "account/ac-email" || root.nav-focused == "account/ac-pass") {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if Api.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta) {
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    stage := Rectangle {
+        x: (root.width - root.stage-w) / 2;
+        y: (root.height - root.stage-h) / 2;
+        width: root.stage-w;
+        height: root.stage-h;
+        transform-scale: root.stage-k;
+        transform-origin: { x: root.stage-w / 2, y: root.stage-h / 2 };
+        clip: true;
+        background: root.video-on ? transparent : T.ground;
+
+        // Everything under the player. Hidden, not removed, while video plays under the
+        // window, so the screen comes back as it was.
+        Rectangle {
+        width: root.stage-w;
+        height: root.stage-h;
+        visible: !root.video-on;
+
+        // behind every screen: the mouse's Back side button over empty space (PC addition,
+        // 2026-12-18); over a control, the control's own touch area passes it on. Not on the
+        // screens without the top bar: there a click on empty space must stay free to drop
+        // the sign-in fields' selection
+        if !root.bare: TouchArea {
+            width: root.stage-w;
+            height: root.stage-h;
+            pointer-event(e) => { if MouseBack.take(e) { return; } }
+        }
+
+        // One screen at a time. Built on demand: the focus engine asks every control that
+        // exists to report itself, so screens that are not showing must not exist.
+        if Vm.screen == "home": HomeScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "live": LiveScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "movies" || Vm.screen == "series" || Vm.screen == "mylist": LibraryScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "detail": DetailScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "search": SearchScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "settings": SettingsScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "login": LoginScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "account": AccountScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "sync": SyncScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "expired": ExpiredScreen { width: root.stage-w; height: root.stage-h; }
+        if Vm.screen == "providers": ProvidersScreen { width: root.stage-w; height: root.stage-h; }
+
+        // screens without the top bar: their top strip drags the frameless window, and the
+        // window buttons sit in the top right corner
+        if root.bare && Vm.frameless: DragArea { x: 0; y: 0; width: root.stage-w; height: 96px; }
+        if root.bare && Vm.frameless: WinButtons { x: root.stage-w - 80px - 152px; y: 24px; }
+
+        // `.bare #topbar { display: none }` before the catalogue is there
+        if !root.bare: TopBar { x: 0; y: 0; width: root.stage-w; }
+
+        // a press anywhere else closes the menu or the filter panel
+        if Vm.menu-open || Vm.fpanel-show: Outside {
+            width: root.stage-w;
+            height: root.stage-h;
+            press-down => { Api.pressed-outside(); }
+        }
+
+        // `#pmenu`: right 80, top 88, 360 wide, padding 10, radius 12, 1px line
+        if Vm.menu-open: Rectangle {
+            x: root.stage-w - 80px - 360px;
+            y: 88px;
+            width: 360px;
+            height: menu.preferred-height;
+            border-radius: 12px;
+            background: T.surface;
+            border-width: 1px;
+            border-color: T.line;
+            menu := VerticalLayout {
+                padding: 10px;
+                for r in Vm.menu-items: ResLine { vm: r; zone: ""; min-h: 64px; }
+            }
+        }
+
+        // Live TV filter values (`#fpanel`), above the screen
+        if Vm.fpanel-show: SidePanel { title: Vm.fpanel-title; items: Vm.fpanel-items; scope: "fpanel"; border: true; }
+
+        // "Remove from Continue watching?" (PC addition): Cancel has the focus; Esc, Back or a
+        // press outside cancels
+        if Vm.forget-show: Outside {
+            width: root.stage-w;
+            height: root.stage-h;
+            press-down => { Api.pressed-outside(); }
+            Rectangle { background: rgba(0, 0, 0, 0.62); }
+        }
+        if Vm.forget-show: Rectangle {
+            x: (root.stage-w - 720px) / 2;
+            y: (root.stage-h - self.height) / 2;
+            width: 720px;
+            height: dlg.preferred-height;
+            border-radius: 16px;
+            background: T.surface;
+            border-width: 1px;
+            border-color: T.line;
+            TouchArea {         // a press on the box itself does not close it (the Back side button does)
+                pointer-event(e) => { if MouseBack.take(e) { return; } }
+            }
+            dlg := VerticalLayout {
+                padding: 44px;
+                spacing: 0px;
+                Text { text: Vm.forget-question; font-size: 36px * T.ts; font-weight: 800; height: 46px * T.ts; vertical-alignment: center; color: T.text; }
+                Rectangle { height: 10px; }
+                Text { text: Vm.forget-title; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 24px * T.ts; height: 32.4px * T.ts; vertical-alignment: center; overflow: elide; color: T.muted; }
+                Rectangle { height: 34px; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 16px;
+                    Cta { fid: "dialog/forgetyes"; label: "Remove"; primary: true; }
+                    Cta { fid: "dialog/forgetno"; label: "Cancel"; }
+                }
+            }
+        }
+
+        // `#offbar`: 48px strip along the bottom
+        if Vm.offline && !root.bare: Rectangle {
+            x: 0;
+            y: root.stage-h - 48px;
+            width: root.stage-w;
+            height: 48px;
+            background: T.off-bg;
+            Text {
+                x: 80px;
+                width: parent.width - 160px;
+                height: 48px;
+                text: Vm.offline-text;
+                font-size: 20px * T.ts;
+                font-weight: 600;
+                vertical-alignment: center;
+                color: T.off-text;
+            }
+        }
+
+        }
+
+        if Vm.player.show: PlayerScreen { width: root.stage-w; height: root.stage-h; }
+
+        Toast { text: Vm.toast; show: Vm.toast-show; }
+    }
+
+    // the frameless window's edges resize it (not while maximised or full screen: the app
+    // reports both as window-maximized)
+    if Vm.frameless && !Vm.window-maximized: ResizeEdges { width: root.width; height: root.height; }
+}

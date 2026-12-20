@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="IPTV">
+  <!-- IPTViewer app icon. Font: Manrope 800. Ground #17171C, text #F4F2EE, V #FF5A3C. -->
+  <rect width="512" height="512" rx="112" fill="#17171C"/>
+  <text x="256" y="320" text-anchor="middle" font-family="Manrope, 'Segoe UI', sans-serif" font-size="180" font-weight="800" letter-spacing="-7" fill="#F4F2EE">IPT<tspan fill="#FF5A3C">V</tspan></text>
+</svg>

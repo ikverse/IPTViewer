@@ -1,0 +1,31 @@
+{
+  "about": "Search test cases shared by the PC, Android and Samsung versions. Each case gives a query, the tags the search must read it as (in order; empty means a plain name search), the kind it names if any, and the first non-empty result group in display order channels, movies, series (null when nothing is found). 'nonEmpty' lists every group that must have results. 'topName' is given only where the top result is a public name (a channel brand or a well-known film); other cases check tags and groups only, so no private provider titles are stored here. Expected values come from the approved mockup rules (mockup/src/shared.js) run on the provider lists saved in sample/ (1,642 channels, 20,448 movies, 8,237 series), with the mockup's favourite channels (beinsport1, beinsport2, mbc1, mbc2, mbcmasr, aljazeeranews, onsport, rotanacinema, mbcaction) and no watch history. A different provider's lists will give different results.",
+  "favouriteChannelKeys": ["beinsport1", "beinsport2", "mbc1", "mbc2", "mbcmasr", "aljazeeranews", "onsport", "rotanacinema", "mbcaction"],
+  "cases": [
+    { "query": "bein 1", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "BEIN SPORT 1" },
+    { "query": "mbc1", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "MBC 1" },
+    { "query": "ramadan 2026 egypt", "tags": ["Ramadan", "2026", "Egypt"], "kind": null, "topGroup": "series", "nonEmpty": ["series"] },
+    { "query": "arabic comedy movies", "tags": ["Arabic", "Comedy", "Movies"], "kind": "Movies", "topGroup": "movies", "nonEmpty": ["movies"] },
+    { "query": "tom cruise action", "tags": ["Tom Cruise", "Action"], "kind": null, "topGroup": "movies", "nonEmpty": ["movies"], "topName": "Top Gun Maverick" },
+    { "query": "مسلسلات تركي مدبلج", "tags": ["Series", "Turkish", "Dubbed"], "kind": "Series", "topGroup": "series", "nonEmpty": ["series"] },
+    { "query": "english horror 2026", "tags": ["English", "Horror", "2026"], "kind": null, "topGroup": "movies", "nonEmpty": ["movies", "series"] },
+    { "query": "egypt channels", "tags": ["Egypt", "Channels"], "kind": "Channels", "topGroup": "channels", "nonEmpty": ["channels"] },
+    { "query": "BEIN SPORT 1 H265 FHD 4M", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "BEIN SPORT 1" },
+    { "query": "[SD] Knight And Day", "tags": ["SD"], "kind": null, "topGroup": "movies", "nonEmpty": ["movies"], "topName": "Knight And Day" },
+    { "query": "mission imposible", "tags": [], "kind": null, "topGroup": "movies", "nonEmpty": ["movies"], "topName": "Mission Impossible Fallout" },
+    { "query": "الكينج", "tags": [], "kind": null, "topGroup": "movies", "nonEmpty": ["movies", "series"] },
+    { "query": "sports channels 4k", "tags": ["Sports", "Channels", "4K"], "kind": "Channels", "topGroup": "channels", "nonEmpty": ["channels"] },
+    { "query": "zzzz", "tags": [], "kind": null, "topGroup": null, "nonEmpty": [] },
+    { "query": "bein1", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "BEIN SPORT 1" },
+    { "query": "tom cruise", "tags": ["Tom Cruise"], "kind": null, "topGroup": "movies", "nonEmpty": ["movies"] },
+    { "query": "news", "tags": ["News"], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "Al Jazeera News" },
+    { "query": "aljazeera", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "Al Jazeera News" },
+    { "query": "mbc masr", "tags": [], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "MBC Masr" },
+    { "query": "korean series", "tags": ["Asian", "Series"], "kind": "Series", "topGroup": "series", "nonEmpty": ["series"] },
+    { "query": "مسلسلات رمضان 2026", "tags": ["Series", "Ramadan", "2026"], "kind": "Series", "topGroup": "series", "nonEmpty": ["series"] },
+    { "query": "افلام عربي كوميدي", "tags": ["Movies", "Arabic", "Comedy"], "kind": "Movies", "topGroup": "movies", "nonEmpty": ["movies"] },
+    { "query": "kids", "tags": ["Kids"], "kind": null, "topGroup": "channels", "nonEmpty": ["channels", "movies", "series"] },
+    { "query": "4k", "tags": ["4K"], "kind": null, "topGroup": "channels", "nonEmpty": ["channels"], "topName": "BEIN SPORT 9" },
+    { "query": "", "tags": [], "kind": null, "topGroup": null, "nonEmpty": [] }
+  ]
+}

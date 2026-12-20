@@ -1,0 +1,96 @@
+// Search (R.search): query box and on-screen keyboard on the left, grouped results on the right.
+// `.search`: inset 96 80 0 80, padding-top 24, columns 620 | 1fr, gap 60.
+import { T, Nav } from "../theme.slint";
+import { VZone, Focusable, Icon, IconKind } from "../components/base.slint";
+import { ResLine } from "../components/lists.slint";
+import { KeyVM } from "../models.slint";
+import { Vm } from "../state.slint";
+
+// CSS `.key`: 72px, radius 8, centred 26px 600 (22px on the wide keys).
+component Key inherits Focusable {
+    in property <string> label;
+    in property <length> fs: 26px;
+    height: 72px;
+    border-radius: 8px;
+    background: root.focused ? T.text : T.surface;
+    Text {
+        width: root.width;
+        height: root.height;
+        text: root.label;
+        font-size: root.fs * T.ts;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.focused ? T.ground : T.text;
+    }
+}
+
+export component SearchScreen inherits Rectangle {
+    property <length> key-w: (620px - 5 * 8px) / 6;
+    property <length> wide-w: (620px - 3 * 8px) / 4;
+    VerticalLayout {
+        x: 80px;
+        y: 96px + 24px;
+        width: 620px;
+        height: self.preferred-height;
+        alignment: start;
+        // `.qbox`: 72px, radius 10, padding 0 20, gap 14, 30px 600
+        Rectangle {
+            height: 72px;
+            border-radius: 10px;
+            background: T.surface;
+            clip: true;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 14px;
+                alignment: start;
+                VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { kind: IconKind.search; size: 28px; tint: T.dim; } }
+                // `.caret`: 2x34 coral, margin-left -10 after the 14px gap, so 4px after the text.
+                // Arabic typed (PC change): the text starts from the box's right edge and the
+                // caret sits on its left; the search icon stays on the left.
+                HorizontalLayout {
+                    property <bool> rtl: Nav.is-arabic(Vm.query);
+                    spacing: 4px;
+                    alignment: self.rtl ? end : start;
+                    horizontal-stretch: 1;
+                    width: 620px - 40px - 28px - 14px;
+                    if self.rtl: VerticalLayout { alignment: center; Rectangle { width: 2px; height: 34px; background: T.coral; } }
+                    Text { text: Vm.query; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 30px * T.ts; font-weight: 600; vertical-alignment: center; color: T.text; }
+                    if !self.rtl: VerticalLayout { alignment: center; Rectangle { width: 2px; height: 34px; background: T.coral; } }
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+        // `.keys`: 6 columns, gap 8
+        VerticalLayout {
+            spacing: 8px;
+            for row in Vm.keys: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for k in row.items: Key { width: root.key-w; fid: k.fid; label: k.label; }
+            }
+        }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for k in Vm.keys-wide: Key { width: root.wide-w; fid: k.fid; label: k.label; fs: 22px; }
+        }
+        Rectangle { height: 28px; }
+        Text { text: "You can also type on a keyboard"; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; color: T.dim; }
+    }
+    // `.results`: 960 high, padding 0 12 80, data-m 100
+    VZone {
+        zid: "search/results";
+        x: 80px + 620px + 60px;
+        y: 96px + 24px;
+        width: Nav.stage-w - 160px - 620px - 60px;
+        height: Nav.stage-h - 120px;
+        margin: 100px;
+        pad-left: 12px;
+        pad-right: 12px;
+        pad-bottom: 80px;
+        for r[i] in Vm.results: ResLine { vm: r; zone: "search/results"; first: i == 0; }
+    }
+}

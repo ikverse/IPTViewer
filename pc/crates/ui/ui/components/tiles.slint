@@ -1,0 +1,356 @@
+// Tiles and list rows: poster tile, wide tile (Continue watching), channel card,
+// row with heading, channel row with star, episode row with the left-off picture.
+import { T, Nav } from "../theme.slint";
+import { Focusable, Art, Icon, IconKind, Ellipse, MouseBack } from "base.slint";
+import { PosterVM, WideVM, ChanRowVM, EpisodeVM } from "../models.slint";
+import { Api } from "../state.slint";
+
+// PC addition: a round 44px button on an enlarged tile's picture (mouse only: the keys never
+// reach it). Dark, white under the mouse. A press acts here and never opens the title.
+component TileButton inherits Rectangle {
+    in property <IconKind> icon;
+    in property <color> tint: T.text;
+    callback clicked();
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: t.has-hover ? T.text : rgba(20, 20, 26, 0.86);
+    border-width: 1px;
+    border-color: rgba(244, 242, 238, 0.22);
+    Icon {
+        x: (parent.width - 22px) / 2;
+        y: (parent.height - 22px) / 2;
+        kind: root.icon;
+        size: 22px;
+        tint: t.has-hover ? T.ground : root.tint;
+    }
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if MouseBack.take(e) { return; } }
+    }
+}
+
+// CSS `.tile.poster`: 2:3 art, name and caption under it. Focus: scale(1.05) around the
+// centre, 4px white outline 4px out, caption turns white. The software renderer has no
+// transforms, so the scale is applied to every size inside the tile instead.
+export component PosterTile inherits Focusable {
+    in property <PosterVM> vm;
+    property <float> s: root.focused ? 1.05 : 1;
+    animate s { duration: 120ms; }
+    property <length> art-h: root.width * 3 / 2;
+    height: root.art-h + 10px + 27px + 2px + 27px;
+    z: root.focused ? 2 : 0;
+    box := Rectangle {
+        x: -root.width * (root.s - 1) / 2;
+        y: -root.height * (root.s - 1) / 2;
+        width: root.width * root.s;
+        height: root.height * root.s;
+        if root.focused: Rectangle {
+            x: -8px * root.s;
+            y: -8px * root.s;
+            width: box.width + 16px * root.s;
+            height: root.art-h * root.s + 16px * root.s;
+            border-width: 4px * root.s;
+            border-color: T.text;
+            border-radius: 18px * root.s;
+        }
+        Art {
+            x: 0;
+            y: 0;
+            width: box.width;
+            height: root.art-h * root.s;
+            c: root.vm.color;
+            title: root.vm.title;
+            poster: root.vm.poster;
+            has-poster: root.vm.has-poster;
+            pad: 14px * root.s;
+            fs: 24px * root.s;
+            lh: 27px * root.s;
+            radius: 10px * root.s;
+        }
+        // enlarged: the heart adds it to My list or takes it off
+        if root.focused && root.vm.heart: TileButton {
+            x: box.width - 12px * root.s - self.width;
+            y: 12px * root.s;
+            icon: root.vm.listed ? IconKind.heart-on : IconKind.heart;
+            tint: root.vm.listed ? T.coral : T.text;
+            clicked => { Api.tile-button("heart", root.vm.id); }
+        }
+        Text {
+            x: 0;
+            y: (root.art-h + 10px) * root.s;
+            width: box.width;
+            height: 27px * T.ts * root.s;
+            text: root.vm.title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 20px * T.ts * root.s;
+            font-weight: 600;
+            color: T.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 0;
+            y: (root.art-h + 10px + 27px + 2px) * root.s;
+            width: box.width;
+            height: 27px * T.ts * root.s;
+            text: root.vm.caption;
+            font-size: 20px * T.ts * root.s;
+            color: root.focused ? T.text : T.muted;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// CSS `.tile.wide`: 180px art with the left-off picture, progress bar along its bottom.
+export component WideTile inherits Focusable {
+    in property <WideVM> vm;
+    property <float> s: root.focused ? 1.05 : 1;
+    animate s { duration: 120ms; }
+    height: 180px + 10px + 27px + 2px + 27px;
+    z: root.focused ? 2 : 0;
+    box := Rectangle {
+        x: -root.width * (root.s - 1) / 2;
+        y: -root.height * (root.s - 1) / 2;
+        width: root.width * root.s;
+        height: root.height * root.s;
+        if root.focused: Rectangle {
+            x: -8px * root.s;
+            y: -8px * root.s;
+            width: box.width + 16px * root.s;
+            height: 196px * root.s;
+            border-width: 4px * root.s;
+            border-color: T.text;
+            border-radius: 18px * root.s;
+        }
+        Art {
+            x: 0;
+            y: 0;
+            width: box.width;
+            height: 180px * root.s;
+            c: root.vm.color;
+            title: root.vm.title;
+            poster: root.vm.still;
+            has-poster: root.vm.has-still;
+            pad: 18px * root.s;
+            fs: 30px * root.s;
+            lh: 32px * root.s;
+            radius: 10px * root.s;
+        }
+        // `.tile.wide .bar`: top 175px, full width, radius 0 0 10 10, dark track
+        if !root.vm.live: Rectangle {
+            x: 0;
+            y: 175px * root.s;
+            width: box.width;
+            height: 5px * root.s;
+            border-bottom-left-radius: 10px * root.s;
+            border-bottom-right-radius: 10px * root.s;
+            background: rgba(0, 0, 0, 0.45);
+            clip: true;
+            Rectangle {
+                x: 0;
+                y: 0;
+                height: parent.height;
+                width: parent.width * clamp(root.vm.pct, 0, 100) / 100;
+                background: T.coral;
+            }
+        }
+        // enlarged: My list, and remove it from Continue watching (asks first) in the corner
+        if root.focused: TileButton {
+            x: box.width - 12px * root.s - self.width;
+            y: 12px * root.s;
+            icon: IconKind.cross;
+            clicked => { Api.tile-button("cross", root.vm.key); }
+        }
+        if root.focused: TileButton {
+            x: box.width - 12px * root.s - 44px - 10px - self.width;
+            y: 12px * root.s;
+            icon: root.vm.listed ? IconKind.heart-on : IconKind.heart;
+            tint: root.vm.listed ? T.coral : T.text;
+            clicked => { Api.tile-button("heart", root.vm.id); }
+        }
+        Text {
+            x: 0;
+            y: 190px * root.s;
+            width: box.width;
+            height: 27px * T.ts * root.s;
+            text: root.vm.title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 20px * T.ts * root.s;
+            font-weight: 600;
+            color: T.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // a live channel's caption starts with the red LIVE badge (`.livebadge`)
+        badge := Rectangle {
+            x: 0;
+            y: 219px * root.s + (27px * T.ts * root.s - self.height) / 2;
+            visible: root.vm.live;
+            width: root.vm.live ? badge-text.preferred-width + 14px * root.s : 0;
+            height: 22px * T.ts * root.s;
+            border-radius: 4px * root.s;
+            background: T.live-red;
+            badge-text := Text {
+                text: "LIVE";
+                font-size: 13px * T.ts * root.s;
+                font-weight: 800;
+                letter-spacing: 1px * root.s;
+                color: #fff;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: root.vm.live ? badge.width + 10px * root.s : 0;
+            y: 219px * root.s;
+            width: box.width - self.x;
+            height: 27px * T.ts * root.s;
+            text: root.vm.sub;
+            font-size: 20px * T.ts * root.s;
+            color: root.focused ? T.text : T.muted;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The channel name line: small colour square, name in 800 (CSS `.chname`).
+component ChName inherits Rectangle {
+    in property <string> name;
+    in property <color> dot;
+    in property <bool> focused;
+    height: 29.7px;
+    Rectangle {
+        x: 0;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        background: root.dot;
+    }
+    Text {
+        x: 22px;
+        width: parent.width - 22px;
+        height: parent.height;
+        text: root.name;
+        font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+        font-size: 22px * T.ts;
+        font-weight: 800;
+        overflow: elide;
+        vertical-alignment: center;
+        color: root.focused ? T.ground : T.text;
+    }
+}
+
+// CSS `.chrow`: grid 64px | 1fr, 88px high, padding 0 18 8. There is no guide, so the row
+// holds the number and the name only, the name centred.
+export component ChanRow inherits Focusable {
+    in property <ChanRowVM> vm;
+    height: 88px;
+    border-radius: 8px;
+    background: root.focused ? T.text : transparent;
+    Text {
+        x: 18px;
+        y: 0;
+        width: 64px;
+        height: 80px * T.ts;
+        text: root.vm.num;
+        font-size: 20px * T.ts;
+        vertical-alignment: center;
+        color: root.focused ? T.on-white-dim : T.dim;
+    }
+    ChName {
+        x: 90px;
+        y: (80px - self.height) / 2;
+        width: root.width - 18px - 90px;
+        name: root.vm.name;
+        dot: root.vm.dot;
+        focused: root.focused;
+    }
+}
+
+// CSS `.favb`: 64px star button beside a channel row.
+export component FavButton inherits Focusable {
+    in property <bool> on;
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    background: root.focused ? T.text : transparent;
+    Icon {
+        x: (parent.width - 30px) / 2;
+        y: (parent.height - 30px) / 2;
+        kind: root.on ? IconKind.star-on : IconKind.star;
+        size: 30px;
+        tint: root.focused ? T.ground : (root.on ? T.coral : T.faint);
+    }
+}
+
+// CSS `.ep`: grid 144 | 56 | 1fr | auto, 97px, dark glass background, left-off picture.
+export component EpisodeRow inherits Focusable {
+    in property <EpisodeVM> vm;
+    height: 97px;
+    border-radius: 8px;
+    background: root.focused ? T.text : rgba(11, 11, 15, 0.45);
+    // `.thumb`: 144x81, radius 6
+    Rectangle {
+        x: 8px;
+        y: (root.height - 81px) / 2;
+        width: 144px;
+        height: 81px;
+        border-radius: 6px;
+        background: root.vm.color;
+        clip: true;
+        if root.vm.has-still: Image {
+            width: 144px;
+            height: 81px;
+            source: root.vm.still;
+            image-fit: cover;
+        }
+        if root.vm.pct > 0 && root.vm.pct < 95: Rectangle {
+            x: 0;
+            y: 81px - 5px;
+            width: 144px;
+            height: 5px;
+            background: rgba(0, 0, 0, 0.55);
+            Rectangle {
+                x: 0;
+                width: parent.width * root.vm.pct / 100;
+                height: 5px;
+                background: T.coral;
+            }
+        }
+    }
+    Text {
+        x: 152px;
+        width: 56px;
+        height: root.height;
+        text: root.vm.num;
+        font-size: 20px * T.ts;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.focused ? T.on-white-dim : T.dim;
+    }
+    state := Text {
+        x: root.width - 18px - self.width;
+        height: root.height;
+        text: root.vm.state;
+        font-size: 20px * T.ts;
+        vertical-alignment: center;
+        color: root.focused ? T.on-white-dim : T.muted;
+    }
+    Text {
+        x: 208px;
+        width: state.x - 208px;
+        height: root.height;
+        text: root.vm.title;
+        font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+        font-size: 24px * T.ts;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+        color: root.focused ? T.ground : T.text;
+    }
+}

@@ -1,0 +1,90 @@
+// The window's own controls, for the frameless window (PC addition, not in the mockup):
+// minimise, maximise/restore and close in the app's style, the area that drags the window,
+// and the edges that resize it. Mouse only: none of these take part in arrow-key movement.
+import { T } from "../theme.slint";
+import { Vm, Events } from "../state.slint";
+import { MouseBack } from "base.slint";
+
+// one round button: 48px like the profile circle; close turns red under the mouse
+component WinButton inherits Rectangle {
+    in property <int> kind;             // 0 minimise, 1 maximise, 2 restore, 3 close
+    callback pressed();
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: ta.has-hover ? (root.kind == 3 ? #C42B1C : T.surface-2) : transparent;
+    // the glyphs, drawn 16px wide with 2px lines
+    if root.kind == 0: Rectangle { x: 16px; y: 23px; width: 16px; height: 2px; background: T.text; }
+    if root.kind == 1: Rectangle { x: 16px; y: 16px; width: 16px; height: 16px; border-width: 2px; border-color: T.text; border-radius: 2px; }
+    if root.kind == 2: Rectangle {
+        Rectangle { x: 19px; y: 14px; width: 14px; height: 14px; border-width: 2px; border-color: T.text; border-radius: 2px; }
+        Rectangle { x: 15px; y: 19px; width: 14px; height: 14px; border-width: 2px; border-color: T.text; border-radius: 2px; background: ta.has-hover ? T.surface-2 : T.ground; }
+    }
+    if root.kind == 3: Path {
+        x: 16px;
+        y: 16px;
+        width: 16px;
+        height: 16px;
+        stroke: T.text;
+        stroke-width: 2px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 1 1 L 15 15 M 15 1 L 1 15";
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+        pointer-event(e) => { if MouseBack.take(e) { return; } }
+    }
+}
+
+// Minimise, maximise/restore, close: 152px wide, 48px high.
+export component WinButtons inherits HorizontalLayout {
+    spacing: 4px;
+    alignment: start;
+    WinButton { kind: 0; pressed => { Events.window-action("minimize"); } }
+    WinButton { kind: Vm.window-maximized ? 2 : 1; pressed => { Events.window-action("maximize"); } }
+    WinButton { kind: 3; pressed => { Events.window-action("close"); } }
+}
+
+// Pressing and moving drags the window; a double click maximises or restores it. The drag
+// starts on the first move, so a double click still arrives as one.
+export component DragArea inherits TouchArea {
+    // a press on it (the player uses this to switch the keys to the controls)
+    callback pressed-down();
+    property <bool> down;
+    pointer-event(e) => {
+        if MouseBack.take(e) { return; }
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.down = true; root.pressed-down(); }
+        if e.kind == PointerEventKind.up { root.down = false; }
+    }
+    moved => {
+        if root.down {
+            root.down = false;
+            Events.window-drag();
+        }
+    }
+    double-clicked => { Events.window-action("maximize"); }
+}
+
+// One resize edge or corner.
+component Edge inherits TouchArea {
+    in property <string> dir;
+    pointer-event(e) => {
+        if MouseBack.take(e) { return; }
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Events.window-resize(root.dir); }
+    }
+}
+
+// The resize edges along the window's border (in window units, outside the stage).
+export component ResizeEdges inherits Rectangle {
+    in property <length> edge: 6px;
+    Edge { dir: "n"; x: root.edge * 2; y: 0; width: parent.width - root.edge * 4; height: root.edge; mouse-cursor: ns-resize; }
+    Edge { dir: "s"; x: root.edge * 2; y: parent.height - root.edge; width: parent.width - root.edge * 4; height: root.edge; mouse-cursor: ns-resize; }
+    Edge { dir: "w"; x: 0; y: root.edge * 2; width: root.edge; height: parent.height - root.edge * 4; mouse-cursor: ew-resize; }
+    Edge { dir: "e"; x: parent.width - root.edge; y: root.edge * 2; width: root.edge; height: parent.height - root.edge * 4; mouse-cursor: ew-resize; }
+    Edge { dir: "nw"; x: 0; y: 0; width: root.edge * 2; height: root.edge * 2; mouse-cursor: nwse-resize; }
+    Edge { dir: "ne"; x: parent.width - root.edge * 2; y: 0; width: root.edge * 2; height: root.edge * 2; mouse-cursor: nesw-resize; }
+    Edge { dir: "sw"; x: 0; y: parent.height - root.edge * 2; width: root.edge * 2; height: root.edge * 2; mouse-cursor: nesw-resize; }
+    Edge { dir: "se"; x: parent.width - root.edge * 2; y: parent.height - root.edge * 2; width: root.edge * 2; height: root.edge * 2; mouse-cursor: nwse-resize; }
+}

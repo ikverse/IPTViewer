@@ -1,0 +1,107 @@
+// Settings (R.settings): grouped rows on the left, the keyboard shortcut list on the right.
+// The mockup's "Mockup only · preview a state" group is left out on purpose.
+import { T, Nav } from "../theme.slint";
+import { VZone, Focusable } from "../components/base.slint";
+import { SRowVM, KeyHelpVM } from "../models.slint";
+import { Vm } from "../state.slint";
+
+// CSS `.srow`: 68px, padding 0 18, radius 8, gap 16, 600; `.info` rows are plain text.
+component SRow inherits Focusable {
+    in property <SRowVM> vm;
+    // a row with a second line (Settings › Matches) is 92 high
+    height: root.vm.sub == "" ? 68px : 92px;
+    border-radius: 8px;
+    background: root.focused ? T.text : transparent;
+    property <bool> info: root.vm.kind == 2;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.vm.title;
+                font-size: 24px * T.ts;
+                font-weight: root.info ? 400 : 600;
+                vertical-alignment: center;
+                overflow: elide;
+                color: root.focused ? T.ground : (root.info ? T.muted : T.text);
+            }
+            if root.vm.sub != "": Text {
+                text: root.vm.sub;
+                font-size: 18px * T.ts;
+                height: 26px * T.ts;
+                vertical-alignment: center;
+                overflow: elide;
+                color: root.focused ? T.on-white-dim : T.dim;
+            }
+        }
+        Text {
+            text: root.vm.side;
+            font-size: 20px * T.ts;                // `.rside`
+            vertical-alignment: center;
+            color: root.focused ? T.on-white-srow : T.muted;
+        }
+    }
+}
+
+// `.klist`: 210px | 1fr, row gap 14, 22/30; keys 600 white, meaning muted.
+export component KeyList inherits VerticalLayout {
+    in property <[KeyHelpVM]> keys;
+    spacing: 14px;
+    alignment: start;
+    for k in root.keys: HorizontalLayout {
+        spacing: 0px;
+        Text { width: 210px * T.ts; text: k.keys; font-size: 22px * T.ts; font-weight: 600; height: 30px * T.ts; vertical-alignment: center; color: T.text; }
+        Text { text: k.what; font-size: 22px * T.ts; height: 30px * T.ts; vertical-alignment: center; overflow: elide; color: T.muted; horizontal-stretch: 1; }
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    // the shortcuts column: x 1140 from a 1920 stage up; narrower, it keeps 560 wide and
+    // the settings list gives way
+    property <length> kx: min(1140px, Nav.stage-w - 80px - 560px);
+    Text {
+        x: 80px;
+        y: 96px + 16px;
+        height: 56px * T.ts;
+        text: "Settings";
+        font-size: 44px * T.ts;
+        font-weight: 800;
+        vertical-alignment: center;
+        color: T.text;
+    }
+    // `.slist`: left -12, top 84, 964 wide, padding 0 12 80, data-m 100
+    VZone {
+        zid: "settings/list";
+        x: 80px - 12px;
+        y: 96px + 84px;
+        width: min(964px, root.kx - 80px - 96px + 24px);
+        height: Nav.stage-h - 96px - 84px;
+        margin: 100px;
+        pad-left: 12px;
+        pad-right: 12px;
+        pad-bottom: 80px;
+        for r[i] in Vm.settings-rows: VerticalLayout {
+            if r.kind == 0: VerticalLayout {
+                // `.slist h2`: margin 26 0 8 (none above the first)
+                padding-top: i == 0 ? 0px : 26px;
+                padding-bottom: 8px;
+                Text { text: r.title; font-size: 22px * T.ts; font-weight: 600; height: 28px * T.ts; vertical-alignment: center; color: T.dim; }
+            }
+            if r.kind != 0: SRow { vm: r; fid: r.kind == 1 ? r.fid : ""; zone: "settings/list"; }
+        }
+    }
+    // `.skeys`: left 1060, top 84
+    VerticalLayout {
+        x: root.kx;
+        y: 96px + 84px;
+        width: Nav.stage-w - 80px - root.kx;
+        height: self.preferred-height;
+        alignment: start;
+        Text { text: "Keyboard shortcuts"; font-size: 22px * T.ts; font-weight: 600; height: 28px * T.ts; vertical-alignment: center; color: T.dim; }
+        Rectangle { height: 8px; }        // h2 margin-bottom 8 and .klist margin-top 8 collapse
+        KeyList { keys: Vm.settings-keys; }
+    }
+}

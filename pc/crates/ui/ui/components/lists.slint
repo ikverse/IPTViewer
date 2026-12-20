@@ -1,0 +1,67 @@
+// Lists made of headings and option rows: search results, side panels, the profile menu.
+import { T, Nav } from "../theme.slint";
+import { Option, DotKind } from "controls.slint";
+import { ResVM } from "../models.slint";
+
+// One line of a ResVM list. kind 0: `h2` heading; 1: option row; 2: "Filters understood";
+// 3: an empty-list note (`.empty`).
+export component ResLine inherits VerticalLayout {
+    in property <ResVM> vm;
+    in property <string> zone;
+    in property <bool> first;            // `h2:first-child` has no top margin
+    in property <length> min-h: 76px;
+    alignment: start;
+    if root.vm.kind == 0: VerticalLayout {
+        padding-top: root.first ? 0px : 18px;
+        padding-bottom: 10px;
+        Text {
+            text: root.vm.title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 22px * T.ts;
+            font-weight: 600;
+            height: 28px * T.ts;
+            vertical-alignment: center;
+            color: T.dim;
+        }
+    }
+    if root.vm.kind == 1: Option {
+        fid: root.vm.fid;
+        zone: root.zone;
+        title: root.vm.title;
+        title-em: root.vm.title-em;
+        sub: root.vm.sub;
+        side: root.vm.side;
+        onair: root.vm.onair;
+        num: root.vm.num;
+        dot: root.vm.dot == 1 ? DotKind.big : root.vm.dot == 2 ? DotKind.sq : DotKind.none;
+        dot-color: root.vm.dot-color;
+        pic: root.vm.pic;
+        has-pic: root.vm.has-pic;
+        on: root.vm.on;
+        min-h: root.min-h;
+    }
+    if root.vm.kind == 2: VerticalLayout {
+        padding-bottom: 14px;
+        Text {
+            text: root.vm.title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 20px * T.ts;
+            font-weight: 600;
+            height: 27px * T.ts;
+            vertical-alignment: center;
+            color: T.coral-text;
+        }
+    }
+    if root.vm.kind == 3: VerticalLayout {
+        padding-top: (root.first || root.vm.on) ? 0px : 24px;   // on = no top margin (`.results .empty`)
+        Text {
+            text: root.vm.title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 24px * T.ts;
+            height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts;   // one line as before; more when it wraps
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: T.muted;
+        }
+    }
+}

@@ -1,0 +1,26 @@
+# One shared build for the four PC parts: each library is compiled once, into pc/target.
+# Each part keeps its own Cargo.toml; run cargo from any part's folder as before.
+[workspace]
+resolver = "3"
+members = [
+    "../core",
+    "crates/player",
+    "crates/ui",
+    "crates/app",
+    # the Samsung TV installer (installer/): its shared core and the Windows app
+    "../installer/core",
+    "../installer/pc",
+]
+
+# Keep the debug build small. Full debug info made every test/example program carry a
+# ~300 MB .pdb (the Slint screens generate a lot of code), which filled pc/target to 27 GB.
+# Panics and backtraces still show file:line.
+[profile.dev]
+debug = "line-tables-only"
+
+# No debug info for third-party libraries, and optimize them: Slint's software renderer is
+# many times slower unoptimized, which made the hidden-window tests (ui/tests/catalogue.rs)
+# take a very long time in debug builds. Our own crates stay unoptimized and easy to debug.
+[profile.dev.package."*"]
+debug = false
+opt-level = 2

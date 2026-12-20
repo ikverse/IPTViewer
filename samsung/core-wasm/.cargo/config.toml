@@ -1,0 +1,10 @@
+# Chromium 69 has none of the WebAssembly features Rust turns on by default (bulk-memory,
+# multivalue, mutable-globals, nontrapping-fptoint, reference-types, sign-ext). `mvp` turns
+# them all off, and the standard library is rebuilt the same way (its ready-made copy has
+# them on). build.mjs checks the result.
+[build]
+target = "wasm32-unknown-unknown"
+rustflags = ["-C", "target-cpu=mvp"]
+
+[unstable]
+build-std = ["std", "panic_abort"]

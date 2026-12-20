@@ -1,0 +1,87 @@
+// The mockup's fonts, bundled (SIL Open Font License 1.1, see fonts/OFL-*.txt). Both are
+// variable fonts: one file covers every weight. Arabic text falls back to Noto Sans Arabic.
+import "../fonts/Manrope[wght].ttf";
+import "../fonts/NotoSansArabic[wdth,wght].ttf";
+
+// Design tokens, one for one with mockup/styles.css and mockup/src/big-screen-extra.css.
+// Every value here is copied from the CSS; the comment names the rule it comes from.
+
+export global T {
+    // colours
+    out property <color> ground: #0B0B0F;          // #stage background
+    out property <color> text: #F4F2EE;            // #stage color
+    out property <color> coral: #FF5A3C;           // accent
+    out property <color> coral-text: #FF8A72;      // .kicker, .rside.onair, .understood, .err
+    out property <color> on-coral: #1A0A06;        // .cta.primary color
+    out property <color> muted: #B9B4AA;           // .navb, .cap, .chshow, .meta.dim ...
+    out property <color> meta: #D6D2CA;            // .meta, .ptime, .artitle
+    out property <color> dim: #8E8A82;             // .num, .hint, .cat small, .from
+    out property <color> faint: #5B5852;           // placeholder, .favb, .values .tab:focus small
+    out property <color> on-white-dim: #3A3A40;    // .f:focus .chshow etc.
+    out property <color> on-white-srow: #3A3833;   // .srow:focus .rside
+    out property <color> surface: #17171C;         // .chan, .qbox, .key, .filters .tab, #pmenu
+    out property <color> surface-on: #1F1F26;      // .cat.on, .popt.on
+    out property <color> surface-2: #2B2B33;       // .bar, .me
+    out property <color> surface-3: #2D2D37;       // .filters .tab.on
+    out property <color> field: #141419;           // .field input
+    out property <color> line: #23232B;            // #fpanel border, #pmenu border
+    out property <color> live-red: #D13A2A;        // .livebadge
+    out property <color> ok: #5DCAA5;              // the refresh button's tick (not in the mockup)
+    out property <color> off-bg: #2A1A12;          // #offbar
+    out property <color> off-text: #FFB59E;        // #offbar
+    out property <color> cta-bg: rgba(244, 242, 238, 0.14);   // .cta
+    out property <color> pbtn-bg: rgba(244, 242, 238, 0.16);  // .pbtn
+    out property <color> skip-bg: rgba(244, 242, 238, 0.92);  // .pbtn.skip
+
+    // type: Manrope, with Noto Sans Arabic for Arabic (`font-family: Manrope, 'Noto Sans Arabic'`)
+    out property <string> font: "Manrope";
+    out property <length> body: 24px;              // font: 400 24px/1.35
+    out property <length> body-lh: 32.4px;         // 24 * 1.35
+    // the Text size setting (Settings › Display): every text's size, and the line it sits
+    // on, is multiplied by it. Medium 1 (the mockup's sizes), Small 0.875, Large 1.15.
+    // The logo, buttons, rows, posters and spacing keep their sizes.
+    in-out property <float> ts: 1;
+}
+
+// Focus and actions. Every focusable control has an id of the form "scope/act#n":
+//   scope  which layer it lives in (top, home, live, ..., player, ppanel, menu, fpanel)
+//   act    what Enter or a click does, written as in the mockup ("detail:m3", "go:home")
+//   #n     only there to make two controls with the same act distinct
+// The focus engine (src/focus.rs, a port of move() in big-screen.js) runs in Rust on the
+// rectangles the controls report here.
+export global Nav {
+    in-out property <string> focused;
+    // where the 1920x1080 stage sits in the window: controls report window coordinates and
+    // Rust turns them into stage coordinates with these (see AppWindow)
+    in-out property <float> stage-scale: 1;
+    // the stage's width: 1920 at 16:9 or narrower, wider to fill a wider window (its height
+    // stays 1080)
+    in-out property <length> stage-w: 1920px;
+    in-out property <length> stage-h: 1080px;
+    // raised to make every control and scrolling area report where it is again
+    in-out property <int> epoch;
+    in-out property <length> stage-x;
+    in-out property <length> stage-y;
+    callback report(/* fid */ string, /* zone */ string, /* hzone */ string, /* x */ length, /* y */ length, /* w */ length, /* h */ length);
+    callback report-zone(/* zid */ string, /* horizontal */ bool, /* margin */ length, /* x */ length, /* y */ length, /* w */ length, /* h */ length, /* content w */ length, /* content h */ length);
+    callback activate(/* fid */ string);
+    callback hover(/* fid */ string);
+    callback wheel(/* zid */ string, /* dx */ length, /* dy */ length);
+    // a sideways row dragged by the mouse (design px, + = to the right), and a chevron's page
+    callback drag(/* zid */ string, /* dx */ length);
+    callback page(/* zid */ string, /* dir */ int);
+    // the sideways row scrolling with an ease now (a chevron's page); "" for none
+    in property <string> easing;
+    // how many poster tiles (199, gap 24) and wide tiles (332.8, gap 24) fit across the
+    // stage, and how wide those columns are: rows and grids end at the same right edge
+    out property <int> poster-cols: max(1, floor((stage-w - 136px) / 223px + 0.001));
+    out property <int> wide-cols: max(1, floor((stage-w - 136px) / 356.8px + 0.001));
+    out property <length> poster-span: poster-cols * 223px - 24px;
+    out property <length> wide-span: wide-cols * 356.8px - 24px;
+    // scroll offsets of the scrolling areas, kept in Rust; rev changes when any of them moves
+    in property <int> scroll-rev;
+    pure callback scroll-of(/* zid */ string, /* rev */ int) -> length;
+    // version 3: does the text have Arabic letters? Such text names Noto Sans Arabic itself,
+    // so the asked weight is used (as a fallback font it was drawn at the regular weight)
+    pure callback is-arabic(/* text */ string) -> bool;
+}

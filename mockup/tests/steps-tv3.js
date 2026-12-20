@@ -1,0 +1,28 @@
+module.exports = async ({ open, key, type, ev, shot }) => {
+  await open('index.html', 1920, 1080);
+  console.log('nav order:', await ev('[...document.querySelectorAll("#topbar .navb")].map(b=>b.textContent.trim()).join(",")'));
+  await new Promise(r => setTimeout(r, 2500));
+  console.log('posters loaded:', await ev('[...document.images].filter(i=>i.complete&&i.naturalWidth).length+"/"+document.images.length'));
+  await shot('r-01-home');
+  await key('ArrowDown', 3); await shot('r-02-home-rows');
+  await key('ArrowUp', 5); await key('ArrowRight', 2); await key('Enter'); await shot('r-03-live');
+  await key('ArrowDown', 2); await key('Enter'); await shot('r-04-player-live');
+  await key('ArrowRight', 3); await key('Enter'); await shot('r-05-versions-panel');
+  await key('Escape'); await key('Escape');
+  await key('ArrowLeft'); await key('ArrowDown', 3); await key('Enter'); await shot('r-06-live-category');
+  await ev('window.MOCK.act("go:movies")'); await new Promise(r => setTimeout(r, 2000)); await shot('r-07-movies');
+  await key('ArrowRight', 5); await key('Enter'); await shot('r-08-actor-panel');
+  await key('ArrowDown'); await key('Enter'); await new Promise(r => setTimeout(r, 800)); await shot('r-09-movies-actor');
+  await key('ArrowDown'); await key('Enter'); await shot('r-10-movie-detail');
+  await key('Enter'); await shot('r-11-movie-player'); await key('Escape'); await key('Escape');
+  await ev('window.MOCK.act("go:series")'); await key('ArrowRight', 5); await key('Enter'); await shot('r-12-collection-panel');
+  await key('ArrowDown', 2); await key('Enter'); await new Promise(r => setTimeout(r, 1200)); await shot('r-13-series-collection');
+  await key('ArrowDown'); await key('ArrowRight'); await key('Enter'); await shot('r-14-series-detail');
+  await key('ArrowRight'); await key('ArrowDown', 3); await key('Enter'); await shot('r-15-episode-player'); await key('Escape'); await key('Escape');
+  await key('/'); await type('tom cruise action'); await shot('r-16-search-actor');
+  await ev('window.MOCK.S.q="";window.MOCK.act("q:مسلسلات تركي مدبلج")'); await shot('r-17-search-arabic');
+  await ev('window.MOCK.S.q="";window.MOCK.act("q:bein 1")'); await shot('r-18-search-bein');
+  await ev('window.MOCK.act("go:guide")'); await shot('r-19-guide');
+  await key('ArrowDown', 3); await key('ArrowUp', 6); await key('ArrowRight', 2); await key('Enter'); await shot('r-20-guide-all');
+  console.log('overflow:', JSON.stringify(await ev(`(()=>{const o=[];for(const s of ['home','live','guide','movies','series','search']){window.MOCK.go(s,null,false);document.querySelectorAll('#stage h1,#stage h2,#stage .cta,#stage .navb,#stage .tab,#stage .cat,#stage .key,#stage .pbtn').forEach(e=>{if(e.scrollWidth>e.clientWidth+1)o.push(s+':'+e.className+':'+e.textContent.slice(0,30))});const t=document.querySelector('#stage .tabs');if(t&&t.scrollWidth>t.clientWidth+1)o.push(s+':tabs row too wide')}return o})()`)));
+};

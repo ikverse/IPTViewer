@@ -1,0 +1,36 @@
+// Home: banner, turning it by hand, rows, scrolling, the tile menu, Back to exit.
+export default async ({ open, key, hold, ev, shot, sleep, check }) => {
+  await open('?clock=Sat 12 Dec · 21:04');
+  await shot('home-01');
+  await check('starts on Play', `document.activeElement.textContent.trim() === 'Play'`);
+  const first = await ev(`document.querySelector('.herotext h1').textContent`);
+  await key('ArrowLeft'); await sleep(300);
+  await check('Left on Play turns the banner, focus stays', `document.activeElement.textContent.trim() === 'Play' && document.querySelector('.herotext h1').textContent !== ${JSON.stringify(first)}`);
+  await key('ArrowRight', 2); await key('ArrowRight'); await sleep(300);
+  await check('Right on Add to my list turns it, focus stays', `/my list/.test(document.activeElement.textContent)`);
+  await key('ArrowDown');
+  await shot('home-02-continue');
+  await check('down to Continue watching', `document.activeElement.classList.contains('wide')`);
+  await key('ArrowDown');
+  await key('ArrowRight', 9); await sleep(400);
+  await shot('home-03-row-slid');
+  await check('row slid, only near tiles exist', `document.querySelectorAll('.hrow')[1].querySelectorAll('.tile').length < 20`);
+  await key('ArrowDown');
+  await shot('home-04-scrolled');
+  await hold();
+  await shot('home-05-tile-menu');
+  await check('hold OK opens the tile menu', `!!document.querySelector('.menu') && /my list/.test(document.activeElement.textContent)`);
+  await key('Escape');
+  await check('Back closes the menu', `!document.querySelector('.menu') && document.activeElement.classList.contains('tile')`);
+  await key('ArrowUp', 2);
+  await hold();
+  await shot('home-06-cw-menu');
+  await key('ArrowDown'); await key('Enter');
+  await shot('home-07-confirm');
+  await check('asks first, Cancel focused', `!!document.querySelector('.dialog') && document.activeElement.textContent === 'Cancel'`);
+  await key('ArrowLeft'); await key('Enter'); await sleep(300);
+  await check('removed from Continue watching', `document.querySelector('#toast').textContent === 'Removed from Continue watching'`);
+  await key('ArrowUp', 3); await key('ArrowUp');
+  await key('Escape');
+  await check('Back on Home asks first', `document.querySelector('#toast').textContent === 'Press Back again to exit'`);
+};

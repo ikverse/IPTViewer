@@ -1,0 +1,25 @@
+{
+  // Type checking only; esbuild does the building (build/build.mjs).
+  // The libraries are limited to what Chromium 69 (2020 Samsung TVs) has: ES2018, plus the
+  // ES2019 array and string additions it shipped (flat, flatMap, trimStart, trimEnd).
+  // Object.fromEntries, globalThis and later built-ins are left out, so using them fails here.
+  // DOM types are the current ones; build/check-2020.mjs catches newer DOM and CSS features.
+  "compilerOptions": {
+    "target": "ES2018",
+    "lib": ["ES2018", "ES2019.Array", "ES2019.String", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    // Session C's files import with ".ts" at the end, so its dev server can load them as they are.
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["contract", "platform", "ui", "app", "speedtest"],
+  "exclude": ["node_modules", "dist"]
+}

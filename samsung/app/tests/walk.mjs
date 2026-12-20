@@ -1,0 +1,746 @@
+// The joined TV app's walkthrough on a PC: `node app/tests/walk.mjs` (in samsung/, after
+// `npm run build`). Runs dist/ in a hidden (headless) Edge, never on screen, on the PC
+// stand-ins with the made-up recorded answers in core/tests/fixtures and a made-up login.
+// Only the remote's keys are pressed (the keyboard stands in). TVmaze and Wikipedia are
+// answered here with made-up replies: nothing goes out to the internet.
+// Edge's profile, the exported settings file and the pictures go to the system's temporary
+// folder (iptviewer-walk). Prints one line per check and a count at the end.
+//
+//   node app/tests/walk.mjs            every flow
+//   node app/tests/walk.mjs live film  only some (first is always run)
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const DIST = join(SAMSUNG, "dist");
+const FIXTURES = resolve(SAMSUNG, "..", "core", "tests", "fixtures");
+const ICON = resolve(SAMSUNG, "..", "brand", "icon.png");
+// each run has its own folder (an Edge left open by a stopped run cannot block the next one)
+const RUNS = join(tmpdir(), "iptviewer-walk");
+const TEMP = join(RUNS, "run-" + Date.now());
+const PROFILE = join(TEMP, "edge-profile");
+const DOWNLOADS = join(TEMP, "downloads");
+const SHOTS = join(TEMP, "shots");
+const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+// a free port for Edge's debugging, found for each run
+const DEBUG_PORT = await new Promise((done) => { const t = net.createServer(); t.listen(0, "127.0.0.1", () => { const n = t.address().port; t.close(() => done(n)); }); });
+// the whole run stops (closing its Edge) after this many seconds: WALK_LIMIT=1200 to change
+const LIMIT_S = Number(process.env.WALK_LIMIT || 900);
+// made up: the recorded answers ignore the login
+const LOGIN = { name: "Test home", server: "http://provider.test:8080", user: "tester", pass: "made-up-pass-123" };
+
+if (!existsSync(join(DIST, "app.js"))) {
+  console.error("Build first: npm run build (dist/app.js is missing).");
+  process.exit(1);
+}
+// older runs' folders go, unless an Edge still holds one
+if (existsSync(RUNS)) for (const d of readdirSync(RUNS)) { try { rmSync(join(RUNS, d), { recursive: true, force: true }); } catch {} }
+[DOWNLOADS, SHOTS].forEach((d) => mkdirSync(d, { recursive: true }));
+
+// ------------------------------------------------------------------ the page's server
+let accountMode = "active";
+// the first sync: the series list arrives in two parts, 2 s apart (padded with spaces so its
+// size shows), so the sync screen can be seen with Series still downloading
+let holdSeries = false;
+const TYPES = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".ttf": "font/ttf", ".png": "image/png" };
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split("?")[0]);
+  if (url === "/fixtures/account.json" && accountMode === "expired") {
+    const a = JSON.parse(readFileSync(join(FIXTURES, "account.json"), "utf8"));
+    a.user_info.status = "Expired";
+    a.user_info.exp_date = "1700000000";
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(a));
+  }
+  if (url === "/fixtures/get_series.json" && holdSeries) {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write(" ".repeat(300 * 1024));
+    return setTimeout(() => res.end(readFileSync(join(FIXTURES, "get_series.json"))), 2000);
+  }
+  if (url === "/fixtures/series_info.json") {
+    // every episode as .mkv, so the PC stand-in plays it on its fake clock (it tries to really
+    // play .mp4 addresses, which do not exist)
+    const s = JSON.parse(readFileSync(join(FIXTURES, "series_info.json"), "utf8"));
+    Object.keys(s.episodes || {}).forEach((k) => s.episodes[k].forEach((e) => (e.container_extension = "mkv")));
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(s));
+  }
+  const file = url.startsWith("/fixtures/") ? join(FIXTURES, url.slice(10).replace(/[^a-z0-9_.-]/gi, "")) : join(DIST, url === "/" ? "index.html" : url.replace(/\.\./g, ""));
+  if (!existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+// ------------------------------------------------------------------ hidden Edge
+const edge = spawn(EDGE, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${PROFILE}`, "--no-first-run", "--window-size=1920,1080",
+  // the page keeps full speed even if Windows counts the hidden window as covered
+  "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+  "--disable-features=CalculateNativeWinOcclusion", "about:blank"], { stdio: "ignore" });
+edge.on("error", (e) => { console.error("Could not start Edge:", e.message); process.exit(1); });
+let closed = false;
+function closeEdge() {
+  if (closed) return;
+  closed = true;
+  server.close();
+  spawnSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:EDGE_PROFILE) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], { stdio: "ignore", env: { ...process.env, EDGE_PROFILE: PROFILE } });
+}
+process.on("exit", closeEdge);
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
+let now = "starting";
+setTimeout(() => { console.log(`\nStopped after ${LIMIT_S} s, during: ${now}`); process.exit(2); }, LIMIT_S * 1000).unref();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let targets;
+for (let i = 0; i < 60 && !targets; i++) {
+  try { targets = await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`)).json(); } catch { await sleep(250); }
+}
+const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
+await new Promise((r) => (ws.onopen = r));
+let nextId = 0;
+const waiting = new Map();
+const eventWaiters = [];
+const errors = [];
+ws.onmessage = async (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m.result || m); waiting.delete(m.id); return; }
+  if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception ? m.params.exceptionDetails.exception.description : m.params.exceptionDetails.text);
+  if (m.method === "Fetch.requestPaused") answerOutside(m.params);
+  for (const w of eventWaiters.slice()) if (w.method === m.method) { eventWaiters.splice(eventWaiters.indexOf(w), 1); w.resolve(m.params); }
+};
+const send = (method, params = {}) => new Promise((r) => { const id = ++nextId; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+const waitEvent = (method, ms = 5000) => Promise.race([new Promise((resolve) => eventWaiters.push({ method, resolve })), sleep(ms).then(() => null)]);
+// as a user's action, as a remote's key is (the PC's file picker needs one)
+const ev = async (expr) => {
+  const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true });
+  return r.result ? r.result.value : undefined;
+};
+
+// TVmaze and Wikipedia, answered here (made-up replies); their pictures are the app's icon
+const PNG = readFileSync(ICON).toString("base64");
+function answerOutside(p) {
+  const u = p.request.url;
+  let body, type = "application/json";
+  if (u.startsWith("https://api.tvmaze.com/")) {
+    const q = decodeURIComponent((/[?&]q=([^&]*)/.exec(u) || [])[1] || "");
+    body = JSON.stringify([{ score: 1, show: { name: q, premiered: "2025-01-01", image: { original: "https://static.tvmaze.com/made-up.png" } } }]);
+  } else if (/wikipedia\.org\//.test(u)) {
+    const q = decodeURIComponent(((/[?&]gsrsearch=([^&]*)/.exec(u) || [])[1] || "").replace(/\+/g, " "));
+    body = JSON.stringify({ query: { pages: [{ index: 1, title: q, description: "made-up film", thumbnail: { source: "https://upload.wikimedia.org/made-up.png" } }] } });
+  } else {
+    type = "image/png";
+  }
+  const b64 = type === "image/png" ? PNG : Buffer.from(body).toString("base64");
+  send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }, { name: "Access-Control-Allow-Origin", value: "*" }], body: b64 });
+}
+
+// ------------------------------------------------------------------ remote keys and reading
+const KEYS = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", ok: "Enter", back: "Escape", play: " ", ff: ".", rw: ",", chup: "PageUp", chdown: "PageDown", stop: "s" };
+async function key(k, holdMs = 0) {
+  const name = JSON.stringify(KEYS[k] || k);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:${name},bubbles:true}))`);
+  if (holdMs) await sleep(holdMs);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keyup',{key:${name},bubbles:true}))`);
+  await sleep(140);
+  // WALK_DEBUG=1: where the focus went after each key
+  if (process.env.WALK_DEBUG) console.log(`      ${k}${holdMs ? " (held)" : ""} → ${await screen()} · ${await active()}`);
+}
+const hold = () => key("ok", 750);
+const screen = () => ev(`(document.querySelector('#stage > .screen:not([hidden]), #stage > #player:not([hidden])')||{}).id||''`);
+const active = () => ev(`(()=>{const a=document.activeElement;if(!a||a===document.body)return '';return (a.textContent||a.value||'').trim().replace(/\\s+/g,' ').slice(0,80)})()`);
+const activeIn = (sel) => ev(`!!(document.activeElement && document.activeElement.closest(${JSON.stringify(sel)}))`);
+const text = (sel) => ev(`(document.querySelector(${JSON.stringify(sel)})||{}).innerText||''`);
+const count = (sel) => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+const toastText = () => ev(`(()=>{const t=document.getElementById('toast');return t&&t.classList.contains('show')?t.textContent:''})()`);
+async function until(fn, ms = 8000) {
+  const s = Date.now();
+  while (Date.now() - s < ms) { if (await fn()) return true; await sleep(150); }
+  return false;
+}
+async function pressUntil(k, fn, max = 30) {
+  for (let i = 0; i < max; i++) { if (await fn()) return true; await key(k); }
+  return !!(await fn());
+}
+async function shot(name) {
+  const r = await send("Page.captureScreenshot", { format: "png" });
+  if (r.data) writeFileSync(join(SHOTS, name + ".png"), Buffer.from(r.data, "base64"));
+}
+/** a top-menu entry ("Live TV", "Movies", …) */
+/** the player's Settings button, then one of its panel's entries */
+async function playerSetting(label, press = true) {
+  await key("down"); // brings the controls back if they hid
+  await pressUntil("down", () => activeIn("#player .pbottom"), 6);
+  await pressUntil("right", async () => (await active()) === "Settings", 10);
+  await key("ok");
+  await until(async () => (await active()) === "Audio and subtitles", 2000);
+  await pressUntil("down", async () => (await active()) === label, 6);
+  if (press) {
+    await key("ok");
+    await sleep(300);
+  }
+}
+/** Live TV: from wherever the focus is to the channel list */
+async function toChannels() {
+  await pressUntil("down", () => activeIn("#live .cat, #live .chrow"), 4);
+  await pressUntil("right", () => activeIn("#live .chrow"), 4);
+}
+async function nav(label) {
+  await pressUntil("up", () => activeIn("#topbar"), 12);
+  if (!(await pressUntil("right", async () => (await active()) === label, 8))) await pressUntil("left", async () => (await active()) === label, 8);
+  await key("ok");
+  await sleep(600);
+}
+/** the profile menu (the round button at the top right): "Settings", "Switch provider", … */
+async function profile(label) {
+  await pressUntil("up", () => activeIn("#topbar"), 12);
+  await pressUntil("right", () => activeIn("#topbar .me"), 10);
+  await key("ok");
+  await sleep(250);
+  await pressUntil("down", async () => (await active()) === label, 8);
+  await key("ok");
+  await sleep(600);
+}
+/** the refresh button (the round one before the profile button): refreshes in the background */
+async function refreshButton() {
+  await pressUntil("up", () => activeIn("#topbar"), 12);
+  if (!(await pressUntil("right", () => activeIn("#topbar .rf"), 10))) await pressUntil("left", () => activeIn("#topbar .rf"), 3);
+  await key("ok");
+  await sleep(250);
+}
+/** a row of a list screen (Settings, Diagnostics) by its start */
+const rowStarts = (t) => async () => (await active()).startsWith(t);
+async function settingsRow(t) {
+  if (await rowStarts(t)()) return true;
+  await pressUntil("up", () => activeIn("#topbar"), 40);
+  return pressUntil("down", rowStarts(t), 40);
+}
+
+let passed = 0, failed = 0;
+function check(name, ok, detail = "") {
+  if (ok) passed++; else failed++;
+  console.log((ok ? "  ok   " : "  FAIL ") + name + (ok || !detail ? "" : "  (" + detail + ")"));
+}
+async function section(name, fn) {
+  console.log(name);
+  now = name;
+  const before = failed;
+  try { await fn(); } catch (e) { check(name + ": ran to its end", false, e && e.message); }
+  // a failure is easier to judge knowing whether the page counted as visible (hidden pages run slower)
+  if (failed > before) console.log(`       (page hidden: ${await ev("document.hidden")})`);
+  await shot(name.replace(/[^a-z0-9]+/gi, "-").toLowerCase());
+}
+
+// ------------------------------------------------------------------ start
+await send("Runtime.enable");
+await send("Page.enable");
+await send("Network.enable");
+await send("Fetch.enable", { patterns: [{ urlPattern: "https://api.tvmaze.com/*" }, { urlPattern: "https://*.wikipedia.org/*" }, { urlPattern: "https://static.tvmaze.com/*" }, { urlPattern: "https://upload.wikimedia.org/*" }] });
+await send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: DOWNLOADS });
+const only = process.argv.slice(2);
+const want = (n) => !only.length || only.indexOf(n) >= 0;
+const appUrl = base + "?recorded=/fixtures/&db=walk" + Date.now();
+async function load() {
+  await send("Page.navigate", { url: appUrl });
+  await sleep(300);
+  await until(() => ev("!!window.__ready"), 15000);
+  await sleep(400);
+}
+
+async function signIn(l, expectSync = true) {
+  await ev(`(()=>{const i=[...document.querySelectorAll('#signin input')];const v=${JSON.stringify([l.name, l.server, l.user, l.pass])};i.forEach((x,n)=>x.value=v[n]);})()`);
+  await pressUntil("ok", async () => (await active()) === "Sign in", 6);
+  // the sync of the small recorded lists is quick: a watcher notes the most rows it showed
+  // and every row's words it showed, with how many rows were done at the time
+  await ev(`window.__rows=0;window.__seen=[];new MutationObserver(()=>{const n=document.querySelectorAll('#sync .syncrow.done').length;if(n>window.__rows)window.__rows=n;const w=[...document.querySelectorAll('#sync .syncrow')].map(r=>r.querySelector('.slabel').textContent+': '+r.querySelector('.scount').textContent).join(' | ');if(w&&window.__seen[window.__seen.length-1]!==n+' done | '+w)window.__seen.push(n+' done | '+w);}).observe(document.getElementById('stage'),{subtree:true,childList:true})`);
+  await key("ok");
+  if (expectSync) {
+    await until(async () => (await screen()) === "home", 20000);
+    return (await ev("window.__rows")) === 4;
+  }
+  return false;
+}
+
+await section("First start: Sign in, sync, Home", async () => {
+  await load();
+  check("opens on Sign in with no provider saved", (await screen()) === "signin");
+  await ev(`document.querySelectorAll('#signin input').forEach(x=>x.value='')`);
+  await pressUntil("ok", async () => (await active()) === "Sign in", 6);
+  await key("ok");
+  await until(async () => (await text("#signin .err")) !== "", 3000);
+  check("an empty form says what is missing", /address and username/.test(await text("#signin .err")), await text("#signin .err"));
+  await pressUntil("up", async () => (await ev("document.activeElement && document.activeElement.tagName")) === "INPUT" && (await ev("document.activeElement.placeholder")) === "Home", 8);
+  holdSeries = true;
+  const sync = await signIn(LOGIN);
+  holdSeries = false;
+  check("the sync screen shows its four rows, each finished", sync, String(await ev("window.__rows")));
+  const seen = (await ev("window.__seen")) || [];
+  check("rows start as Waiting", seen.some((w) => /Channels: Waiting/.test(w) && /Series: Waiting/.test(w)), seen.join("\n"));
+  check("Series shows Downloading · 0.3 MB while Channels and Movies are done",
+    seen.some((w) => /Channels: \d+ \/ \d+/.test(w) && /Movies: \d+ \/ \d+/.test(w) && /Series: Downloading · 0\.3 MB/.test(w) && /Reading names and tags: Waiting/.test(w)), seen.join("\n"));
+  check("each row ends on its count", seen.some((w) => /^4 done/.test(w) && /Channels: \d+ \/ \d+ \| Movies: \d+ \/ \d+ \| Series: \d+ \/ \d+/.test(w)), seen.join("\n"));
+  check("Home after the first sync", (await screen()) === "home");
+  const rows = await ev(`[...document.querySelectorAll('#home h2')].map(e=>e.textContent)`);
+  check("Home has rows", rows && rows.length >= 3, JSON.stringify(rows));
+  check("the password is nowhere on the page", !(await ev(`document.documentElement.outerHTML.indexOf(${JSON.stringify(LOGIN.pass)})>=0`)));
+});
+
+if (want("posters")) await section("Posters from TVmaze and Wikipedia (made-up answers)", async () => {
+  const found = await until(() => ev(`!!document.querySelector('#stage .tile img[src*="static.tvmaze.com"], #stage .tile img[src*="upload.wikimedia.org"]')`), 15000);
+  check("a title with no poster gets one found online", found);
+});
+
+await section("Restart: Home from the saved catalogue", async () => {
+  await load();
+  check("starts on Home", (await screen()) === "home");
+  await until(async () => (await count("#home h2")) > 0, 8000);
+  check("Home is filled from the saved catalogue", (await count("#home h2")) >= 3);
+  await profile("Settings");
+  check("Settings opens from the profile menu", (await screen()) === "settings");
+  check("Settings shows the account line", /Active until|Checking/.test(await text("#settings")), (await text("#settings")).slice(0, 200));
+  await settingsRow("Diagnostics");
+  await key("ok");
+  await until(async () => (await screen()) === "diagnostics", 3000);
+  // only the rows near the view are drawn: read on the way down
+  let d = "";
+  for (let i = 0; i < 40; i++) { d += "\n" + (await text("#diagnostics")); await key("down"); }
+  check("Diagnostics shows start-up times", /Saved catalogue ready/.test(d) && /First screen shown/.test(d), d.slice(0, 300));
+  check("Diagnostics shows brain time next to the total", /brain \d+ ms of \d+ ms/.test(d));
+  check("Diagnostics names the login storage", /The browser \(PC test only\)/.test(d));
+  check("Diagnostics shows the last key", /Last key pressed\s+(ok|down)/.test(d), (d.match(/Last key pressed[^\n]*\n?[^\n]*/) || [""])[0]);
+  check("Diagnostics has no login or address", d.indexOf(LOGIN.pass) < 0 && d.indexOf(LOGIN.user) < 0 && d.indexOf("provider.test") < 0);
+  await key("back");
+  await key("back");
+});
+
+if (want("live")) await section("Live TV", async () => {
+  await nav("Live TV");
+  check("Live TV opens", (await screen()) === "live");
+  check("categories are listed", (await count("#live .cat")) >= 3, String(await count("#live .cat")));
+  await toChannels();
+  check("channels are listed", (await count("#live .chrow")) >= 1);
+  // Live TV opens on Favourites (empty) and then shows All: its sentence must not stay behind
+  check("no leftover \"No favourites yet\" over the channels", (await count("#live .chans .empty")) === 0);
+  const ch = await active();
+  await key("right");
+  if (await activeIn("#live .favb")) {
+    await key("ok");
+    await until(async () => /favourites/.test(await toastText()), 2000);
+    check("the star adds a favourite", /Added to favourites|Removed from favourites/.test(await toastText()), await toastText());
+    // the focus goes back to the channel by itself
+    if (!(await activeIn("#live .chrow"))) await key("left");
+  } else check("the star is next to the channel", false);
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  check("OK plays the channel", (await screen()) === "player", ch);
+  check("the player says Live", /Live/.test(await text("#player")));
+  const t1 = await text("#player h1");
+  await key("chup");
+  await sleep(900);
+  const t2 = await text("#player h1");
+  check("CH+ goes to another channel", t1 !== t2 || (await count("#live .chrow")) === 1, `${t1} → ${t2}`);
+  await key("chdown");
+  await sleep(900);
+  check("CH− comes back", (await text("#player h1")) === t1, await text("#player h1"));
+  check("the screen saver is off while playing", (await ev("document.documentElement.getAttribute('data-keep-screen-on')")) === "1");
+  await key("back");
+  await until(async () => (await screen()) === "live", 3000);
+  check("Back leaves the player", (await screen()) === "live");
+  check("the screen saver is allowed again", (await ev("document.documentElement.getAttribute('data-keep-screen-on')")) === "0");
+});
+
+if (want("movies")) await section("Movies: grid, holding OK, detail", async () => {
+  await nav("Movies");
+  check("Movies opens", (await screen()) === "movies");
+  await until(async () => (await count("#movies .tile")) > 0, 4000);
+  check("the grid has titles", (await count("#movies .tile.poster")) >= 2);
+  await pressUntil("down", () => activeIn("#movies .tile"), 6);
+  await hold();
+  await sleep(300);
+  const menu = await text(".menu");
+  check("holding OK on a tile opens its menu", /my list/i.test(menu), menu);
+  await key("ok");
+  await sleep(400);
+  check("the menu changes My list", /my list/i.test(await toastText()), await toastText());
+  await key("ok");
+  await until(async () => (await screen()) === "detail", 3000);
+  check("OK on a tile opens its page", (await screen()) === "detail");
+  check("the page has its title and Play", (await text("#detail")).length > 20 && /Play|Resume/.test(await text("#detail .btns")));
+  await key("back");
+});
+
+if (want("film")) await section("A film: stream error, another version, pause, resume", async () => {
+  await nav("Movies");
+  await until(async () => (await count("#movies .tile")) > 0, 4000);
+  await pressUntil("down", () => activeIn("#movies .tile"), 6);
+  // the film with two copies: its first cannot play on a PC
+  await pressUntil("right", async () => /Made Up Film/.test(await active()), 6);
+  await key("ok");
+  await until(async () => (await screen()) === "detail", 3000);
+  await pressUntil("left", async () => /Play|Resume/.test(await active()), 4);
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  const error = await until(async () => /isn’t playing/.test(await text("#player")), 15000);
+  if (error) {
+    check("a stream that fails shows the error with Try another version", /Try another version/.test(await text("#player")));
+    await pressUntil("right", async () => (await active()) === "Try another version", 4);
+    await key("ok");
+  }
+  const timeNow = () => ev(`(document.querySelector('#player .ptime span')||{}).textContent||''`);
+  const playing = await until(async () => /^0:0[3-9]|^0:[1-5]\d/.test(await timeNow()), 15000);
+  check("another version plays", playing, await timeNow());
+  await key("ff");
+  await sleep(300);
+  check("+10 s moves on", /0:1\d|0:2\d/.test(await toastText()), await toastText());
+  await key("play");
+  await sleep(1200);
+  const p1 = await ev(`window.__pos=(document.querySelector('#player .ptime span')||{}).textContent`);
+  await sleep(1200);
+  check("Play/Pause pauses the clock", !!p1 && (await ev(`(document.querySelector('#player .ptime span')||{}).textContent`)) === p1, p1);
+  await key("play");
+  await sleep(2500);
+  check("Play/Pause plays again", (await ev(`(document.querySelector('#player .ptime span')||{}).textContent`)) !== p1);
+  // the app goes to the background: the film pauses and its place is saved
+  await ev(`Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'))`);
+  await sleep(600);
+  const h1 = await ev(`(document.querySelector('#player .ptime span')||{}).textContent`);
+  await sleep(1500);
+  const h2 = await ev(`(document.querySelector('#player .ptime span')||{}).textContent`);
+  check("going to the background pauses the film", !!h1 && h1 === h2, `${h1} → ${h2}`);
+  await ev(`Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'))`);
+  await key("back");
+  await until(async () => (await screen()) === "detail", 3000);
+  await sleep(500);
+  check("the page now offers Resume", /Resume from/.test(await text("#detail .btns")), await text("#detail .btns"));
+  await key("back");
+  await nav("Home");
+  await until(async () => /Continue watching/.test(await text("#home")), 4000);
+  check("Continue watching shows the film", /Continue watching/.test(await text("#home")));
+  await pressUntil("down", () => activeIn("#home .tile.wide"), 6);
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  await until(async () => /Resuming from/.test(await toastText()), 3000);
+  check("playing it again resumes (5 s earlier)", /Resuming from/.test(await toastText()), await toastText());
+  await key("back");
+  await sleep(500);
+});
+
+if (want("series")) await section("A series: episodes, marks, Skip, next episode", async () => {
+  await nav("Series");
+  await until(async () => (await count("#series .tile")) > 0, 4000);
+  await pressUntil("down", () => activeIn("#series .tile"), 6);
+  await pressUntil("right", async () => /Pretend Saga/.test(await active()), 6);
+  await key("ok");
+  await until(async () => (await screen()) === "detail", 3000);
+  await until(async () => (await count("#detail .ep")) > 0, 6000);
+  check("the series page lists episodes (read from the provider)", (await count("#detail .ep")) > 0);
+  await pressUntil("left", async () => /Play|Resume/.test(await active()), 4);
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  await sleep(1500);
+  check("an episode plays", /Season \d+ · Episode \d+/.test(await text("#player")), (await text("#player")).slice(0, 120));
+  const ep1 = await text("#player h1");
+  await playerSetting("Mark intro");
+  check("Mark intro asks for its end", /press again where it ends/.test(await toastText()), await toastText());
+  await sleep(2200);
+  await playerSetting("Mark intro end");
+  check("the intro is marked", /Intro marked/.test(await toastText()), await toastText());
+  await key("rw");
+  await sleep(800);
+  const skip = await until(async () => (await ev("!document.querySelector('#player .skip').hidden")) && /Skip intro/.test(await text("#player .skip")), 3000);
+  check("Skip intro shows inside the intro", skip);
+  // the time bar: Up from the buttons, then Right moves 10 seconds
+  await pressUntil("down", () => activeIn("#player .pbottom .pcontrols"), 4);
+  await key("up");
+  const onBar = await activeIn("#player .seek");
+  const before = await ev(`(document.querySelector('#player .ptime span')||{}).textContent`);
+  await key("right");
+  await sleep(300);
+  const after = await ev(`(document.querySelector('#player .ptime span')||{}).textContent`);
+  check("Up from the buttons reaches the time bar, and Right moves on", onBar && before !== after, `${await active()} ${before} → ${after}`);
+  await playerSetting("Mark outro");
+  check("the outro is marked", /Credits marked/.test(await toastText()), await toastText());
+  const next = await until(async () => /Next episode/.test(await text("#player .skip")), 3000);
+  check("Next episode shows in the outro", next);
+  if (next) {
+    // the Skip button sits above Settings, at the right
+    await pressUntil("right", async () => (await active()) === "Settings", 8);
+    // Up goes to the time bar first (as on the PC), then to the Skip button above it
+    await pressUntil("up", () => activeIn("#player .pskip"), 3);
+    check("the Skip button can be reached", await activeIn("#player .pskip"), await active());
+    await key("ok");
+    await sleep(1500);
+    check("Next episode plays the next one", (await screen()) === "player" && (await text("#player h1")) !== ep1, await text("#player h1"));
+  }
+  await key("back");
+  await sleep(400);
+  await key("back");
+});
+
+if (want("settings")) await section("Settings: preferred audio, clear history and marks", async () => {
+  await profile("Settings");
+  await settingsRow("Preferred audio");
+  const before = await active();
+  await pressUntil("ok", async () => /English/.test(await active()), 3);
+  check("Preferred audio moves to English", /English/.test(await active()), `${before} → ${await active()}`);
+  await nav("Live TV");
+  await toChannels();
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  await sleep(1500);
+  await playerSetting("Audio and subtitles");
+  // the panel opens on the track in use
+  check("the player switched to English audio", /^English\s*Selected/.test(await active()), await active());
+  await key("back");
+  await key("back");
+  await sleep(300);
+  await key("back");
+  await sleep(500);
+  await profile("Settings");
+  await settingsRow("Preferred audio");
+  await pressUntil("ok", async () => /Arabic/.test(await active()), 3);
+  await settingsRow("Clear watch history");
+  await key("ok");
+  check("Clear asks for a second press", /Press again to clear/.test(await active()));
+  await key("ok");
+  await sleep(300);
+  check("Clear watch history clears", /Watch history cleared/.test(await toastText()), await toastText());
+  await settingsRow("Clear skip marks");
+  await key("ok");
+  await key("ok");
+  await sleep(300);
+  check("Clear skip marks clears", /Skip marks cleared/.test(await toastText()), await toastText());
+  await key("back");
+});
+
+if (want("usb")) await section("Export and import (the PC's stand-in for the USB stick)", async () => {
+  await profile("Settings");
+  await settingsRow("Export settings");
+  await key("ok");
+  await until(() => readdirSync(DOWNLOADS).some((f) => f === "IPTViewer-settings.json"), 5000);
+  const file = join(DOWNLOADS, "IPTViewer-settings.json");
+  const saved = existsSync(file) ? readFileSync(file, "utf8") : "";
+  check("Export writes IPTViewer-settings.json", saved.length > 10, await toastText());
+  check("the file has no login, address or stream link", saved && saved.indexOf(LOGIN.pass) < 0 && saved.indexOf(LOGIN.user) < 0 && saved.indexOf("provider.test") < 0 && !/\/movie\/|\/live\//.test(saved));
+  // the same file with Preferred audio set to English, so importing has something to add
+  const v = JSON.parse(saved || "{}");
+  v.settings = Object.assign({}, v.settings, { audio: "English" });
+  writeFileSync(join(TEMP, "import.json"), JSON.stringify(v));
+  await send("Page.setInterceptFileChooserDialog", { enabled: true });
+  await settingsRow("Import settings");
+  const chooser = waitEvent("Page.fileChooserOpened");
+  await key("ok");
+  const opened = await chooser;
+  if (opened) await send("DOM.setFileInputFiles", { files: [join(TEMP, "import.json")], backendNodeId: opened.backendNodeId });
+  await until(async () => /Press again to import/.test(await active()), 3000);
+  check("Import reads the file and says what it would add", /Press again to import/.test(await active()), (await toastText()) || (await active()));
+  await key("ok");
+  await sleep(500);
+  check("a second press imports it", /Settings imported/.test(await toastText()), await toastText());
+  await settingsRow("Preferred audio");
+  check("the imported setting is in use", /English/.test(await active()), await active());
+  await key("ok");
+  await key("ok");
+  await send("Page.setInterceptFileChooserDialog", { enabled: false });
+  await key("back");
+});
+
+if (want("offline")) await section("No internet", async () => {
+  await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const shown = await until(() => ev("document.getElementById('offbar').classList.contains('show')"), 3000);
+  check("the no-internet bar shows", shown);
+  await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  const gone = await until(() => ev("!document.getElementById('offbar').classList.contains('show')"), 3000);
+  check("the bar goes when it comes back", gone);
+});
+
+if (want("providers")) await section("Providers: add, switch, edit, sign out, remove", async () => {
+  await profile("Switch provider");
+  check("Switch provider opens Choose a provider", (await screen()) === "providers");
+  await until(async () => /Active until/.test(await text("#providers")), 6000);
+  check("the provider's status line comes from the account check", /Active until/.test(await text("#providers")), (await text("#providers")).slice(0, 200));
+  await pressUntil("down", async () => (await active()) === "Add provider", 6);
+  await key("ok");
+  await until(async () => (await screen()) === "signin", 3000);
+  await pressUntil("up", async () => (await ev("document.activeElement && document.activeElement.placeholder")) === "Home", 8);
+  await signIn({ ...LOGIN, name: "Second" });
+  check("a second provider signs in and syncs", (await screen()) === "home");
+  check("the top bar shows its letter", (await text("#topbar .me")) === "S");
+  await profile("Switch provider");
+  await until(async () => (await count("#providers .pcard")) === 2, 4000);
+  check("both providers are listed", (await count("#providers .pcard")) === 2);
+  // Edit the first: a new name only
+  await pressUntil("up", async () => /Test home/.test(await active()), 6);
+  await key("right");
+  check("Edit is next to the card", (await active()) === "Edit");
+  await key("ok");
+  await until(async () => (await screen()) === "signin", 3000);
+  check("Edit fills in the name, address and username", (await ev("[...document.querySelectorAll('#signin input')].map(i=>i.value).slice(0,3).join('|')")) === `${LOGIN.name}|${LOGIN.server}|${LOGIN.user}`);
+  check("Edit never fills in the password", (await ev("document.querySelectorAll('#signin input')[3].value")) === "");
+  await ev(`document.querySelector('#signin input').value='Renamed'`);
+  await pressUntil("ok", async () => (await active()) === "Save", 6);
+  await key("ok");
+  await until(async () => (await screen()) === "providers", 4000);
+  check("a new name alone is saved", /Renamed/.test(await text("#providers")), await toastText());
+  // Choose it: it opens with its own lists
+  await pressUntil("up", async () => /Renamed/.test(await active()), 6);
+  await key("ok");
+  await until(async () => (await screen()) === "home", 6000);
+  check("choosing a provider opens its Home", (await screen()) === "home" && (await text("#topbar .me")) === "R");
+  // Sign out: its status says so, and a late answer of an old check does not put back "Active"
+  await profile("Sign out");
+  await until(async () => (await screen()) === "providers", 3000);
+  await until(async () => /Signed out/.test(await text("#providers")), 4000);
+  await sleep(2500);
+  const lines = await text("#providers");
+  check("after Sign out the provider says Signed out, and stays so", /Renamed[\s\S]*Signed out/.test(lines), lines.slice(0, 200));
+  // Choosing a signed-out provider asks for its login again
+  await pressUntil("up", async () => /Renamed/.test(await active()), 6);
+  await key("ok");
+  await until(async () => (await screen()) === "signin", 4000);
+  check("a signed-out provider asks for its login", (await screen()) === "signin");
+  await key("back");
+  await until(async () => (await screen()) === "providers", 3000);
+  // Remove it
+  await pressUntil("up", async () => /Renamed/.test(await active()), 6);
+  await key("right");
+  await key("right");
+  check("Remove is at the end of the row", (await active()) === "Remove");
+  await key("ok");
+  await sleep(250);
+  await pressUntil("left", async () => (await active()) === "Remove", 3);
+  await key("ok");
+  await until(async () => /Provider removed/.test(await toastText()), 3000);
+  check("Remove takes it away", (await count("#providers .pcard")) === 1, await toastText());
+});
+
+if (want("expired")) await section("Account expired", async () => {
+  if ((await screen()) === "providers") {
+    await pressUntil("up", () => activeIn("#providers .pcard"), 6);
+    await key("ok");
+    await until(async () => (await screen()) === "home", 6000);
+  }
+  accountMode = "expired";
+  await refreshButton();
+  await until(async () => (await screen()) === "expired", 8000);
+  check("an ended account shows the expired screen", (await screen()) === "expired");
+  check("it says when the account ended", /ended on \d+ \w+ \d{4}/.test(await text("#expired")), await text("#expired .meta"));
+  accountMode = "active";
+});
+
+check("no script errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
+// ------------------------------------------------------------------ the IPTViewer account
+// A made-up account service on this PC (never the real one): accounts, passes and
+// documents, each document saved only if nobody saved it since it was read.
+const fire = { users: {}, docs: {}, clock: 0, requests: [] };
+const fireServer = http.createServer((req, res) => {
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, PATCH" };
+  if (req.method === "OPTIONS") return res.writeHead(204, cors).end();
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const path = req.url, route = path.split("?")[0];
+    fire.requests.push({ method: req.method, path, body });
+    const answer = (status, v) => res.writeHead(status, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify(v));
+    const error = (status, message) => answer(status, { error: { code: status, message, status: message } });
+    if (/accounts:(signUp|signInWithPassword)$/.test(route)) {
+      const v = JSON.parse(body || "{}");
+      let uid;
+      if (route.endsWith("signUp")) {
+        if (fire.users[v.email]) return error(400, "EMAIL_EXISTS");
+        uid = "uid" + (Object.keys(fire.users).length + 1);
+        fire.users[v.email] = { uid, pass: v.password };
+      } else {
+        const u = fire.users[v.email];
+        if (!u || u.pass !== v.password) return error(400, "INVALID_LOGIN_CREDENTIALS");
+        uid = u.uid;
+      }
+      return answer(200, { localId: uid, email: v.email, idToken: "idt-" + uid, refreshToken: "rt-" + uid + "-long", expiresIn: "3600" });
+    }
+    if (route.endsWith("/v1/token")) {
+      const uid = ((/refresh_token=rt-([^&]*)-long/.exec(body) || [])[1]) || "";
+      if (!uid) return error(400, "INVALID_REFRESH_TOKEN");
+      return answer(200, { user_id: uid, id_token: "idt-" + uid, refresh_token: "rt-" + uid + "-long", expires_in: "3600" });
+    }
+    const m = /\/documents\/users\/([^/]+)\/sync\/([^/?]+)/.exec(route);
+    if (!m) return error(404, "NOT_FOUND");
+    if (req.headers.authorization !== "Bearer idt-" + m[1]) return error(403, "PERMISSION_DENIED");
+    const key = m[1] + "/" + m[2], now = fire.docs[key];
+    if (req.method === "GET") return now ? answer(200, { fields: { data: { stringValue: now.text } }, updateTime: now.at }) : error(404, "NOT_FOUND");
+    const q = new URLSearchParams(path.split("?")[1] || "");
+    const want = q.get("currentDocument.updateTime"), mustBeNew = q.get("currentDocument.exists") === "false";
+    if (mustBeNew ? !!now : !now || want !== now.at) return error(400, "FAILED_PRECONDITION");
+    const at = "2026-12-19T10:00:" + String(++fire.clock).padStart(2, "0") + "Z";
+    fire.docs[key] = { text: JSON.parse(body).fields.data.stringValue, at };
+    return answer(200, { updateTime: at });
+  });
+});
+await new Promise((r) => fireServer.listen(0, "127.0.0.1", r));
+const FIRE = `http://127.0.0.1:${fireServer.address().port}`;
+const ACCOUNT = { email: "viewer@example.test", pass: "Made-Up-Sync-Pass-7731" };
+/** A device's first start: its own storage, no login saved, and the made-up account service. */
+async function freshDevice(name) {
+  await ev(`Object.keys(localStorage).filter(k=>k.indexOf('iptviewer.login.')===0).forEach(k=>localStorage.removeItem(k))`);
+  await send("Page.navigate", { url: base + "?recorded=/fixtures/&db=" + name + Date.now() + "&cloud=" + encodeURIComponent(FIRE) });
+  await sleep(300);
+  await until(() => ev("!!window.__ready"), 15000);
+  await sleep(400);
+}
+async function typeAccount(button) {
+  await ev(`(()=>{const i=[...document.querySelectorAll('#account input')];i[0].value=${JSON.stringify(ACCOUNT.email)};i[1].value=${JSON.stringify(ACCOUNT.pass)};})()`);
+  await pressUntil("down", async () => ["Sign in", "Create account"].indexOf(await active()) >= 0, 8);
+  await pressUntil("right", async () => (await active()) === button, 4);
+  await key("ok");
+}
+const providersDoc = () => {
+  const k = Object.keys(fire.docs).find((x) => x.endsWith("/providers"));
+  return k ? JSON.parse(fire.docs[k].text).providers : [];
+};
+
+if (want("account")) await section("IPTViewer account: create, then a new TV gets the providers", async () => {
+  accountMode = "active";
+  await freshDevice("acctA");
+  check("a new TV offers the IPTViewer account on Sign in", await until(() => ev(`!document.querySelector('#signin .btns button:nth-child(3)').hidden`), 3000));
+  await signIn(LOGIN);
+  await profile("Settings");
+  check("Settings starts with Sync across devices · Off", await settingsRow("Sync across devices"), await active());
+  await key("ok");
+  check("the account screen opens", await until(async () => (await screen()) === "account", 3000));
+  await typeAccount("Create account");
+  check("created and back on Settings", await until(async () => (await screen()) === "settings" && /Signed in as/.test(await text("#settings")), 8000), await text("#settings .slist"));
+  check("the first sync ends", await until(async () => /Last synced/.test(await text("#settings")), 10000), (await text("#settings")).slice(0, 300));
+  const ps = providersDoc();
+  check("the account keeps the provider: name, address and username", ps.length === 1 && ps[0].name === LOGIN.name && ps[0].server === LOGIN.server && ps[0].username === LOGIN.user, JSON.stringify(ps));
+  check("no IPTV or account password was sent", !fire.requests.some((r) => r.path.indexOf("/sync/") >= 0 && (r.body.indexOf(LOGIN.pass) >= 0 || r.body.indexOf(ACCOUNT.pass) >= 0)));
+  check("the passwords are nowhere on the page", !(await ev(`document.documentElement.outerHTML.indexOf(${JSON.stringify(ACCOUNT.pass)})>=0||document.documentElement.outerHTML.indexOf(${JSON.stringify(LOGIN.pass)})>=0`)));
+
+  // ---- another TV, first start
+  await freshDevice("acctB");
+  check("opens on Sign in", (await screen()) === "signin");
+  await shot("account-first-sign-in");
+  await pressUntil("down", async () => (await active()) === "Sign in to your IPTViewer account", 12);
+  await pressUntil("right", async () => (await active()) === "Sign in to your IPTViewer account", 4);
+  await key("ok");
+  check("the account screen opens from Sign in", await until(async () => (await screen()) === "account", 3000));
+  await shot("account-screen");
+  await typeAccount("Sign in");
+  check("the account's providers appear", await until(async () => (await screen()) === "providers" && /Enter password/.test(await text("#providers")), 10000), await text("#providers"));
+  await pressUntil("down", () => activeIn("#providers .pcard"), 4);
+  await key("ok");
+  check("Sign in, the provider filled in", await until(async () => (await screen()) === "signin", 4000));
+  const vals = await ev(`[...document.querySelectorAll('#signin input')].map(x=>x.value)`);
+  check("name, address and username are filled in; the password is empty", JSON.stringify(vals) === JSON.stringify([LOGIN.name, LOGIN.server, LOGIN.user, ""]), JSON.stringify(vals));
+  check("the cursor waits on the password", await ev(`document.activeElement && document.activeElement.type==='password'`));
+  await shot("account-provider-sign-in");
+  await ev(`document.querySelectorAll('#signin input')[3].value=${JSON.stringify(LOGIN.pass)}`);
+  await pressUntil("down", async () => (await active()) === "Sign in", 6);
+  await key("ok");
+  check("then the sync and Home", await until(async () => (await screen()) === "home", 20000), await screen());
+});
+
+console.log(`\n${passed} passed, ${failed} failed. Pictures: ${SHOTS}`);
+process.exit(failed ? 1 : 0);

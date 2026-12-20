@@ -1,0 +1,25 @@
+[package]
+name = "iptviewer-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "IPTViewer PC screens: the approved big-screen mockup rebuilt in Slint, running on sample data"
+publish = false
+
+[dependencies]
+# the shared rules (Home rows, banner, filters); no database or network here
+iptviewer-core = { path = "../../../core", default-features = false }
+# Pinned: checked against the 1.19.1 sources and docs. FemtoVG (OpenGL) is what the joined app
+# uses, because the player draws mpv's video into its GL context; the software renderer draws
+# the headless pictures and tests.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+png = "0.17"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[[example]]
+name = "gallery"
+
+[[example]]
+name = "shoot"

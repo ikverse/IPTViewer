@@ -1,0 +1,460 @@
+// The player overlay (renderPlayer) without video: Back, title block, time bar, control
+// buttons, Skip button, side panels and the stream error state.
+// The colour field stands in for the video; the app draws libmpv's picture underneath.
+import { T, Nav } from "../theme.slint";
+import { VZone, Bar, IconKind, Icon, Outside, MouseBack } from "../components/base.slint";
+import { PBtn, Cta } from "../components/controls.slint";
+import { ResLine } from "../components/lists.slint";
+import { PBtnVM, ResVM } from "../models.slint";
+import { Vm, Api } from "../state.slint";
+import { WinButtons, DragArea } from "../components/window.slint";
+
+// PBtnVM.icon is IconKind as a number (see controller.rs ICON_*).
+global Icons {
+    public pure function of(n: int) -> IconKind {
+    return n == 1 ? IconKind.search : n == 2 ? IconKind.play : n == 3 ? IconKind.pause : n == 4 ? IconKind.back
+        : n == 5 ? IconKind.home : n == 6 ? IconKind.tv : n == 7 ? IconKind.film : n == 8 ? IconKind.series
+        : n == 10 ? IconKind.prev : n == 11 ? IconKind.next : n == 12 ? IconKind.star
+        : n == 13 ? IconKind.star-on : n == 14 ? IconKind.gear : n == 15 ? IconKind.rewind
+        : n == 16 ? IconKind.forward : n == 17 ? IconKind.list : n == 18 ? IconKind.layers
+        : n == 19 ? IconKind.rewind10 : n == 20 ? IconKind.forward10 : IconKind.none;
+}
+    }
+
+// The volume bar beside the mute button (PC addition, 2026-12-18): the time bar's look, 160
+// wide. Press or drag to set the level (it changes as the mouse moves); with the focus,
+// Left/Right move 5% (controller.rs). The hit area is the buttons' 48px; the bar is 6px.
+component VolumeBar inherits Rectangle {
+    in property <float> pct;            // 0..100 (0 while muted)
+    in property <string> fid;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    property <bool> dragging;
+    height: 48px;
+    width: 160px;
+    function send() {
+        if root.fid != "" {
+            Nav.report(root.fid, "", "", root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    init => { root.send(); }
+    property <int> epoch: Nav.epoch;
+    changed epoch => { root.send(); }
+    changed absolute-position => { root.send(); }
+    changed fid => { root.send(); }
+    Rectangle {
+        y: (parent.height - 6px) / 2;
+        width: parent.width;
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.25);
+        clip: true;
+        Rectangle { x: 0; y: 0; height: parent.height; width: parent.width * clamp(root.pct, 0, 100) / 100; background: T.coral; }
+    }
+    if root.focused || ta.has-hover || root.dragging: Rectangle {
+        x: root.width * clamp(root.pct, 0, 100) / 100 - 10px;
+        y: (root.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: T.text;
+        border-width: root.focused ? 4px : 0px;
+        border-color: T.coral;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if MouseBack.take(e) { return; }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.dragging = true;
+                Api.volume-fraction(clamp(self.mouse-x / root.width, 0, 1));
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.dragging = false;
+            }
+            Api.pointer-moved();
+        }
+        moved => {
+            if root.dragging {
+                Api.volume-fraction(clamp(self.mouse-x / root.width, 0, 1));
+            }
+            Api.pointer-moved();
+        }
+        changed has-hover => {
+            if self.has-hover && root.fid != "" { Nav.hover(root.fid); }
+        }
+    }
+}
+
+// The play or pause sign in the middle of the picture (PC addition, 2026-12-18): it shows
+// for a moment at each play or pause, then fades. `n` goes up by one each time.
+component PlayFlash inherits Rectangle {
+    in property <int> n;
+    in property <bool> paused;
+    property <bool> on;
+    width: 120px;
+    height: 120px;
+    border-radius: 60px;
+    background: rgba(11, 11, 15, 0.62);
+    opacity: root.on ? 1 : 0;
+    animate opacity { duration: root.on ? 80ms : 300ms; }
+    changed n => {
+        root.on = true;
+        t.stop();
+        t.start();
+    }
+    t := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => {
+            root.on = false;
+            self.stop();
+        }
+    }
+    Icon {
+        x: (root.width - 48px) / 2;
+        y: (root.height - 48px) / 2;
+        kind: root.paused ? IconKind.pause : IconKind.play;
+        size: 48px;
+        tint: T.text;
+    }
+}
+
+// The time bar of movies and episodes: click to jump, press and drag to scrub (the seek
+// happens on release), the time under the mouse while hovering. It takes the focus (Up from
+// the buttons); Left/Right then move 10 s. The hit area is 28px; the bar drawn is 6px.
+component SeekBar inherits Rectangle {
+    in property <float> pct;            // 0..100
+    in property <float> len;            // seconds
+    in property <string> fid;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    property <bool> dragging;
+    property <length> drag-x;
+    property <float> shown: root.dragging ? clamp(root.drag-x / root.width, 0, 1) * 100 : root.pct;
+    // the time under the mouse (or the knob while dragging)
+    property <length> at-x: root.dragging ? root.drag-x : ta.mouse-x;
+    property <int> secs: max(0, floor(clamp(root.at-x / max(root.width, 1px), 0, 1) * root.len));
+    property <int> hh: floor(root.secs / 3600);
+    property <int> mm: mod(floor(root.secs / 60), 60);
+    property <int> ss: mod(root.secs, 60);
+    property <string> at-text: (root.hh > 0 ? root.hh + ":" + (root.mm < 10 ? "0" : "") + root.mm : "" + root.mm) + ":" + (root.ss < 10 ? "0" : "") + root.ss;
+    height: 28px;
+    function send() {
+        if root.fid != "" {
+            Nav.report(root.fid, "", "", root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    init => { root.send(); }
+    changed absolute-position => { root.send(); }
+    changed width => { root.send(); }
+    changed fid => { root.send(); }
+    Rectangle {
+        y: (parent.height - 6px) / 2;
+        width: parent.width;
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.25);
+        clip: true;
+        Rectangle { x: 0; y: 0; height: parent.height; width: parent.width * clamp(root.shown, 0, 100) / 100; background: T.coral; }
+    }
+    if root.focused || ta.has-hover || root.dragging: Rectangle {
+        x: root.width * clamp(root.shown, 0, 100) / 100 - 10px;
+        y: (root.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: T.text;
+        border-width: root.focused ? 4px : 0px;
+        border-color: T.coral;
+    }
+    if (ta.has-hover || root.dragging) && root.len > 0: Rectangle {
+        x: clamp(root.at-x - self.width / 2, 0px, root.width - self.width);
+        y: -48px;
+        width: tip.preferred-width + 24px;
+        height: 38px;
+        border-radius: 8px;
+        background: T.surface;
+        tip := Text { text: root.at-text; font-size: 20px * T.ts; font-weight: 600; color: T.text; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if MouseBack.take(e) { return; }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.dragging = true;
+                root.drag-x = self.mouse-x;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                Api.seek-fraction(clamp(self.mouse-x / root.width, 0, 1));
+            }
+            Api.pointer-moved();
+        }
+        moved => {
+            if root.dragging {
+                root.drag-x = self.mouse-x;
+            }
+            Api.pointer-moved();
+        }
+        changed has-hover => {
+            if self.has-hover && root.fid != "" { Nav.hover(root.fid); }
+        }
+    }
+}
+
+// CSS `.ppanel`: right 0, 560 wide, ground colour, padding 40 32.
+export component SidePanel inherits Rectangle {
+    in property <string> title;
+    in property <[ResVM]> items;
+    in property <string> scope;
+    in property <bool> border;          // `#fpanel` has a 1px line on its left
+    // PC addition: a Back button before the title (Audio and subtitles from Settings goes
+    // back to Settings; otherwise the panel closes); "" for none
+    in property <string> back-fid;
+    x: Nav.stage-w - 560px;
+    y: 0;
+    width: 560px;
+    height: Nav.stage-h;
+    background: T.ground;
+    if root.border: Rectangle { x: 0; width: 1px; height: parent.height; background: T.line; }
+    // Back alone on the top row, the title on its own line under it
+    if root.back-fid != "": HorizontalLayout {
+        x: 32px;
+        y: 40px;
+        width: self.preferred-width;
+        height: 48px;
+        PBtn { fid: root.back-fid; label: "Back"; icon: IconKind.back; slim: true; }
+    }
+    property <length> top: root.back-fid != "" ? 48px + 18px : 18px;
+    Text { x: 32px; y: 40px + root.top; width: 560px - 64px; overflow: elide; height: 28px * T.ts; text: root.title; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 22px * T.ts; font-weight: 600; vertical-alignment: center; color: T.dim; }
+    // `.plist`: 920 high, padding-bottom 60, data-m 80
+    VZone {
+        zid: root.scope + "/list";
+        x: 32px;
+        y: 40px + root.top + 28px + 10px;
+        width: 560px - 64px;
+        height: Nav.stage-h - self.y - 64px;
+        margin: 80px;
+        pad-bottom: 60px;
+        for r in root.items: ResLine { vm: r; zone: root.scope + "/list"; }
+    }
+}
+
+export component PlayerScreen inherits Rectangle {
+    // with real video under the window (Vm.video-underlay) only the shading and the controls
+    // are drawn: no black base, colour field, circle or stand-in title
+    property <bool> real: Vm.video-underlay;
+    background: root.real ? transparent : #000;
+    // a mouse move shows the controls again; a click on the video plays or pauses it
+    TouchArea {
+        changed mouse-x => { Api.pointer-moved(); }
+        changed mouse-y => { Api.pointer-moved(); }
+        clicked => { Api.video-clicked(); }
+        pointer-event(e) => { if MouseBack.take(e) { return; } }
+    }
+    property <bool> controls: Vm.player.ui || Vm.player.error;
+    // `.pvideo`: colour field, light circle, dark gradient top and bottom, faint big title
+    Rectangle {
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        background: root.real ? transparent : Vm.player.color;
+        clip: true;
+        if !root.real: Rectangle {
+            x: Nav.stage-w + 200px - 1100px;
+            y: -300px;
+            width: 1100px;
+            height: 1100px;
+            border-radius: 550px;
+            background: rgba(255, 255, 255, 0.06);
+        }
+        // the shading under the top bar and the bottom panel: the bottom's, mirrored at the
+        // top (PC change, version 3); it shows and hides with the controls
+        Rectangle {
+            width: Nav.stage-w;
+            height: Nav.stage-h;
+            background: @linear-gradient(180deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.88) 100%);
+            opacity: root.controls ? 1 : 0;
+            animate opacity { duration: 250ms; }
+        }
+        if !Vm.player.error && !root.real: Text {
+            x: 240px;
+            width: Nav.stage-w - 480px;
+            height: Nav.stage-h;
+            text: Vm.player.video-title;
+            font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+            font-size: 120px * T.ts;
+            font-weight: 800;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: rgba(255, 255, 255, 0.16);
+        }
+        // `.pvideo.dead`: brightness(0.45)
+        if Vm.player.error: Rectangle { width: Nav.stage-w; height: Nav.stage-h; background: rgba(0, 0, 0, 0.55); }
+    }
+
+    // The top bar (PC addition, version 3), 72px: Back on the left and the window's buttons
+    // on the right, 48px each with 12px above and below, over the shading. It shows and hides
+    // with the controls, drags the frameless window, and a double click maximises it.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: Nav.stage-w;
+        height: 72px;
+        opacity: root.controls ? 1 : 0;
+        animate opacity { duration: 250ms; }
+        if root.controls && Vm.frameless: DragArea { pressed-down => { Api.controls-pressed(); } }
+        if root.controls && !Vm.frameless: TouchArea {
+            pointer-event(e) => {
+                if MouseBack.take(e) { return; }
+                if e.kind == PointerEventKind.down { Api.controls-pressed(); }
+            }
+        }
+        HorizontalLayout {
+            x: 80px;
+            y: 12px;
+            height: 48px;
+            alignment: start;
+            PBtn { fid: Vm.player-back-fid; label: "Back"; icon: IconKind.back; slim: true; }
+        }
+        if Vm.frameless: WinButtons { x: Nav.stage-w - 80px - 152px; y: 12px; }
+    }
+
+    // `.ptop` below the bar: kicker and title, where they were under the mockup's Back
+    // (top 56, Back 60, gap 22)
+    VerticalLayout {
+        x: 80px;
+        y: 56px + 60px;
+        width: Nav.stage-w - 160px;
+        height: self.preferred-height;
+        alignment: start;
+        opacity: root.controls ? 1 : 0;
+        animate opacity { duration: 250ms; }
+        if !Vm.player.error: VerticalLayout {
+            padding-top: 22px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0px;
+                if Vm.player.live: HorizontalLayout {
+                    padding-right: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            background: T.live-red;
+                            border-radius: 4px;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-top: 2px;
+                                padding-bottom: 2px;
+                                Text { text: "Live"; font-size: 18px * T.ts; font-weight: 800; color: #fff; }
+                            }
+                        }
+                    }
+                }
+                Text { text: Vm.player.kicker; font-size: 22px * T.ts; font-weight: 600; height: 29.7px * T.ts; vertical-alignment: center; color: T.meta; }
+            }
+            Rectangle { height: 6px; }
+            Text { text: Vm.player.title; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 52px * T.ts; font-weight: 800; height: 62px * T.ts; vertical-alignment: center; overflow: elide; color: T.text; }
+        }
+    }
+
+    // `.pbottom`: left/right 80, bottom 56 — time bar, then the control buttons (gap 12, wrapping)
+    if !Vm.player.error: Rectangle {
+    x: 0;
+    y: 0;
+    width: Nav.stage-w;
+    height: Nav.stage-h;
+    // the bottom panel's free space (PC addition): a press there puts the keys on the controls
+    if Vm.player.ui: TouchArea {
+        x: 0;
+        y: bottom.y - 24px;
+        width: Nav.stage-w;
+        height: Nav.stage-h - self.y;
+        pointer-event(e) => {
+            if MouseBack.take(e) { return; }
+            if e.kind == PointerEventKind.down { Api.controls-pressed(); }
+        }
+    }
+    bottom := VerticalLayout {
+        x: 80px;
+        width: Nav.stage-w - 160px;
+        height: self.preferred-height;
+        y: Nav.stage-h - 56px - self.height;
+        alignment: start;
+        opacity: !Vm.player.ui ? 0 : Vm.player.dim ? 0.35 : 1;
+        animate opacity { duration: 250ms; }
+        // movies and episodes: the time bar; live channels have none (there is no guide)
+        if !Vm.player.live: HorizontalLayout {
+            spacing: 18px;
+            Text { text: Vm.player.time-left; font-size: 20px * T.ts; vertical-alignment: center; color: T.meta; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                if Vm.player.seek-fid == "": Bar { height: 6px; pct: Vm.player.pct; track: rgba(255, 255, 255, 0.25); }
+                if Vm.player.seek-fid != "": SeekBar { pct: Vm.player.pct; len: Vm.player.len; fid: Vm.player.seek-fid; }
+            }
+            Text { text: Vm.player.time-right; font-size: 20px * T.ts; vertical-alignment: center; color: T.meta; }
+        }
+        if !Vm.player.live: Rectangle { height: 22px; }
+        // two groups (PC change, 2026-12-15): the controls on the left, Settings at the right;
+        // compact (2026-12-18): 8px apart, and the mute button and volume bar before Settings
+        HorizontalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                horizontal-stretch: 1;
+                for b in Vm.player-buttons: PBtn { fid: b.fid; label: b.label; icon: Icons.of(b.icon); icon-after: b.icon-after; icon-only: b.icon-only; }
+            }
+            if Vm.player.mute-fid != "": PBtn { fid: Vm.player.mute-fid; label: Vm.player.muted ? "Unmute" : "Mute"; icon: (Vm.player.muted || Vm.player.vol <= 0) ? IconKind.muted : IconKind.volume; icon-only: true; horizontal-stretch: 0; }
+            if Vm.player.vol-fid != "": VolumeBar { fid: Vm.player.vol-fid; pct: Vm.player.muted ? 0 : Vm.player.vol; horizontal-stretch: 0; }
+            if Vm.player.vol-fid != "": Rectangle { width: 8px; horizontal-stretch: 0; }
+            if Vm.player-settings-fid != "": PBtn { fid: Vm.player-settings-fid; label: "Settings"; icon: IconKind.gear; horizontal-stretch: 0; }
+        }
+    }
+    }
+
+    // the play/pause sign in the middle, shown for a moment whether or not the controls show
+    PlayFlash {
+        x: (Nav.stage-w - self.width) / 2;
+        y: (Nav.stage-h - self.height) / 2;
+        n: Vm.player.flash;
+        paused: Vm.player.flash-paused;
+    }
+
+    // `.pskip`: right 80, bottom 236 (bottom 80 while the controls are hidden)
+    if Vm.player.skip-label != "" && Vm.player.panel == 0 && !Vm.player.error: HorizontalLayout {
+        y: Nav.stage-h - (Vm.player.ui ? 236px : 80px) - 68px;
+        x: Nav.stage-w - 80px - self.width;
+        width: self.preferred-width;
+        height: 68px;
+        PBtn { fid: Vm.player.skip-fid; label: Vm.player.skip-label; skip: true; icon: Vm.player.skip-next-icon ? IconKind.next : IconKind.none; icon-after: true; }
+    }
+
+    // `.perror`: left/right 80, top 400
+    if Vm.player.error: VerticalLayout {
+        x: 80px;
+        y: 400px;
+        width: Nav.stage-w - 160px;
+        height: self.preferred-height;
+        alignment: start;
+        Text { text: "This stream isn’t playing"; font-size: 52px * T.ts; font-weight: 800; height: 62px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: Vm.player.error-meta; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.meta; }
+        Rectangle { height: 30px; }
+        // `.actions` margin-top 12 collapses into the meta's 30
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            for b[i] in Vm.error-buttons: Cta { fid: b.fid; label: b.label; primary: i == 0; }
+        }
+    }
+
+    // side panels: Channels / Episodes / Settings / Audio and subtitles / Quality (option lists)
+    if Vm.player.panel == 1: Outside {
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        press-down => { Api.pressed-outside(); }
+    }
+    if Vm.player.panel == 1: SidePanel { title: Vm.panel-title; items: Vm.panel-items; scope: "ppanel"; back-fid: Vm.panel-close-fid; }
+}

@@ -1,0 +1,38 @@
+# private: the user's real provider lists, and mockup files that contain real titles
+sample/
+mockup/index.html
+mockup/phone.html
+mockup/src/data.js
+# secrets: logins, keys and signing certificates never go in the repo
+.env
+.env.*
+secrets.json
+credentials.json
+*.secret
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+# Android: holds this computer's SDK path
+local.properties
+# build output and test leftovers
+target/
+samsung/dist/
+samsung/.pc-preview/
+samsung/core-wasm/pkg/
+samsung/ui/dev/tests/shots/
+node_modules/
+mockup/tests/shots/
+mockup/tests/edgeprofile/
+*.log
+# Android: Gradle and Kotlin caches, build output (the APK and the built brain .so files),
+# Android Studio's own files
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/**/*.so
+android/.idea/
+*.iml
+captures/

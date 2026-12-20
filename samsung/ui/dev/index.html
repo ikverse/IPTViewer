@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IPTViewer TV screens (stand-ins)</title>
+<link rel="stylesheet" href="../styles/app.css">
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+  // The TV screens on made-up sample data, the keyboard standing in for the remote.
+  // ?start=providers|signin|sync|live|movies|series|search|settings|expired|detail&id=m3
+  import { startUi } from '../main.ts';
+  import { standInBrain } from '../standin/brain.ts';
+  import { standInPlayer } from '../standin/player.ts';
+  import { standInPlatform } from '../standin/platform.ts';
+  import { fitStage } from '../fit.ts';
+  const q = new URLSearchParams(location.search);
+  if (q.get('clock')) window.__clock = q.get('clock');
+  const stage = document.getElementById('stage');
+  const fit = () => fitStage(stage, innerWidth / Math.max(1, innerHeight), innerWidth);
+  addEventListener('resize', fit); fit();
+  document.fonts.load('600 24px Manrope').then(() => {
+    startUi(stage, { brain: standInBrain(), player: standInPlayer(), platform: standInPlatform() }, q.get('start') || 'home', q.get('id') || undefined);
+    window.__ready = true;
+  });
+</script>
+</body>
+</html>

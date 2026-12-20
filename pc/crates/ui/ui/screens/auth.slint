@@ -1,0 +1,569 @@
+// Sign in, first sync and account expired (R.login, R.sync, R.expired): no top bar,
+// a 760px box centred on the stage. Also the Providers screen (PC addition, in the same
+// look): the saved providers, opened every time the app starts.
+import { T, Nav } from "../theme.slint";
+import { Focusable, Bar, VZone, MouseBack } from "../components/base.slint";
+import { Cta } from "../components/controls.slint";
+import { Wordmark } from "../components/topbar.slint";
+import { Vm, Api, Events } from "../state.slint";
+import { ProviderVM } from "../models.slint";
+
+// `.field`: label 20px 600 dim, 8px, then a 68px box: radius 10, 2px border #2B2B33,
+// fill #141419; focused: white border, fill #17171C. Typing goes into a real TextInput.
+export component Field inherits Focusable {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password;
+    in-out property <string> value;
+    // typing in a field: only Up, Down and Enter navigate, plus Right at the end of the
+    // text and Left at its start (keydown handler for INPUT in big-screen.js). The app
+    // decides from the cursor position (UTF-8 byte offsets) and returns true when it moved.
+    callback nav-key(/* key */ string, /* cursor */ int, /* anchor */ int) -> bool;
+    // PC addition, not in the mockup: a right click asks the screen for the edit menu
+    // (position inside this field); while it is open every key goes to it.
+    in property <bool> menu-open;
+    callback context(/* x */ length, /* y */ length);
+    callback menu-key(/* key */ string);
+    // 0 Paste, 1 Copy, 2 Cut, 3 Select all. Copy and Cut never work on the password.
+    public function edit(i: int) {
+        input.focus();      // a click on an empty part of the screen may have taken the keyboard away
+        if i == 0 { input.paste(); }
+        else if i == 1 { if !root.password { input.copy(); } }
+        else if i == 2 { if !root.password { input.cut(); } }
+        else if i == 3 { input.select-all(); }
+    }
+    height: 27px + 8px + 68px;
+    changed focused => {
+        if self.focused { input.focus(); } else { input.clear-focus(); }
+    }
+    // the screen can be drawn with this field already focused
+    init => {
+        if self.focused { input.focus(); }
+    }
+    Text { x: 0; y: 0; height: 27px * T.ts; text: root.label; font-size: 20px * T.ts; font-weight: 600; vertical-alignment: center; color: T.dim; }
+    Rectangle {
+        x: 0;
+        y: 35px;
+        width: root.width;
+        height: 68px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: root.focused ? T.text : T.surface-2;
+        background: root.focused ? T.surface : T.field;
+        clip: true;
+        if root.value == "": Text {
+            x: 22px;
+            width: parent.width - 44px;
+            height: parent.height;
+            text: root.placeholder;
+            font-size: 24px * T.ts;
+            vertical-alignment: center;
+            color: T.faint;
+        }
+        FocusScope {
+            x: 22px;
+            width: parent.width - 44px;
+            height: parent.height;
+            capture-key-pressed(e) => {
+                if root.menu-open {
+                    root.menu-key(e.text);
+                    return accept;
+                }
+                // Edit keys, handled here so they do not depend on the keyboard layout:
+                // the control codes, the Latin letters and the Arabic letters on the same keys.
+                if e.modifiers.control && !e.modifiers.alt {
+                    if e.text == "v" || e.text == "V" || e.text == "\u{16}" || e.text == "ر" { root.edit(0); return accept; }
+                    if e.text == "c" || e.text == "C" || e.text == "\u{03}" || e.text == "ؤ" { root.edit(1); return accept; }
+                    if e.text == "x" || e.text == "X" || e.text == "\u{18}" || e.text == "ء" { root.edit(2); return accept; }
+                    if e.text == "a" || e.text == "A" || e.text == "\u{01}" || e.text == "ش" { root.edit(3); return accept; }
+                }
+                if e.modifiers.shift && e.text == Key.Insert { root.edit(0); return accept; }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Return || e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Escape {
+                    if root.nav-key(e.text, input.cursor-position-byte-offset, input.anchor-position-byte-offset) {
+                        return accept;
+                    }
+                }
+                return reject;
+            }
+            // behind the text: the text ignores the right button, so it arrives here
+            TouchArea {
+                changed has-hover => {
+                    if self.has-hover { Nav.hover(root.fid); }
+                }
+                pointer-event(e) => {
+                    if MouseBack.take(e) { return; }
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        Nav.hover(root.fid);
+                        input.focus();
+                        root.context(22px + self.mouse-x, 35px + self.mouse-y);
+                    }
+                }
+            }
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.value;
+                font-size: 24px * T.ts;
+                vertical-alignment: center;
+                color: T.text;
+                selection-background-color: T.coral;
+                input-type: root.password ? InputType.password : InputType.text;
+                single-line: true;
+            }
+        }
+    }
+}
+
+export component LoginScreen inherits Rectangle {
+    // The right-click edit menu of the three fields (PC addition, in the look of `#pmenu`).
+    property <bool> ctx-open;
+    property <string> ctx-fid;
+    property <length> ctx-x;
+    property <length> ctx-y;
+    property <int> ctx-index;
+    property <bool> ctx-pass: root.ctx-fid == "login/lg-pass" && !Vm.login-pass-shown;
+    property <bool> ctx-empty: (root.ctx-fid == "login/lg-name" ? Api.login-name : root.ctx-fid == "login/lg-url" ? Api.login-address : root.ctx-fid == "login/lg-user" ? Api.login-username : Api.login-password) == "";
+    property <[{label: string, on: bool}]> ctx-items: [
+        { label: "Paste", on: true },
+        { label: "Copy", on: !root.ctx-pass && !root.ctx-empty },
+        { label: "Cut", on: !root.ctx-pass && !root.ctx-empty },
+        { label: "Select all", on: !root.ctx-empty },
+    ];
+    function ctx-show(fid: string, x: length, y: length) {
+        root.ctx-fid = fid;
+        root.ctx-x = min(x, Nav.stage-w - 260px - 20px);
+        root.ctx-y = min(y, Nav.stage-h - 224px - 20px);
+        root.ctx-index = 0;
+        root.ctx-open = true;
+    }
+    function ctx-run(i: int) {
+        if !root.ctx-items[i].on { return; }
+        root.ctx-open = false;
+        if root.ctx-fid == "login/lg-name" { f-name.edit(i); }
+        else if root.ctx-fid == "login/lg-url" { f-url.edit(i); }
+        else if root.ctx-fid == "login/lg-user" { f-user.edit(i); }
+        else { f-pass.edit(i); }
+    }
+    function ctx-step(d: int) {
+        // to the next row that can be used (Paste always can)
+        root.ctx-index = Math.mod(root.ctx-index + d + 4, 4);
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = Math.mod(root.ctx-index + d + 4, 4); }
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = Math.mod(root.ctx-index + d + 4, 4); }
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = 0; }
+    }
+    function ctx-key(k: string) {
+        if k == Key.DownArrow { root.ctx-step(1); }
+        else if k == Key.UpArrow { root.ctx-step(-1); }
+        else if k == Key.Return || k == " " { root.ctx-run(root.ctx-index); }
+        else if k == Key.Escape || k == Key.Backspace || k == Key.LeftArrow || k == Key.RightArrow || k == Key.Tab { root.ctx-open = false; }
+    }
+    vl := VerticalLayout {
+        x: (Nav.stage-w - 760px) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2;
+        width: 760px;
+        height: self.preferred-height;
+        alignment: start;
+        Wordmark { size: 56px; lh: 64px; }
+        Rectangle { height: 56px; }
+        Text { text: Vm.login-edit ? "Edit provider" : "Sign in to your provider"; font-size: 44px * T.ts; font-weight: 800; height: 56px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: "Use the address, username and password your IPTV provider gave you."; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.muted; }
+        Rectangle { height: 34px; }
+        // PC addition: a name for this provider, shown on the Providers screen
+        f-name := Field {
+            menu-open: root.ctx-open;
+            context(x, y) => { root.ctx-show("login/lg-name", vl.x + self.x + x, vl.y + self.y + y); }
+            menu-key(k) => { root.ctx-key(k); }
+            fid: "login/lg-name";
+            label: "Name";
+            placeholder: "Home";
+            value <=> Api.login-name;
+            nav-key(k, c, a) => { return Api.field-key("login/lg-name", k, c, a); }
+        }
+        Rectangle { height: 22px; }
+        f-url := Field {
+            menu-open: root.ctx-open;
+            context(x, y) => { root.ctx-show("login/lg-url", vl.x + self.x + x, vl.y + self.y + y); }
+            menu-key(k) => { root.ctx-key(k); }
+            fid: "login/lg-url";
+            label: "Provider address";
+            placeholder: "http://provider.example:8080";
+            value <=> Api.login-address;
+            nav-key(k, c, a) => { return Api.field-key("login/lg-url", k, c, a); }
+        }
+        Rectangle { height: 22px; }
+        f-user := Field {
+            menu-open: root.ctx-open;
+            context(x, y) => { root.ctx-show("login/lg-user", vl.x + self.x + x, vl.y + self.y + y); }
+            menu-key(k) => { root.ctx-key(k); }
+            fid: "login/lg-user";
+            label: "Username";
+            value <=> Api.login-username;
+            nav-key(k, c, a) => { return Api.field-key("login/lg-user", k, c, a); }
+        }
+        Rectangle { height: 22px; }
+        // `.pwrow`: 1fr | auto, gap 12, aligned to the bottom; Show is a 68px `.cta.small`
+        pwrow := HorizontalLayout {
+            spacing: 12px;
+            f-pass := Field {
+                menu-open: root.ctx-open;
+                context(x, y) => { root.ctx-show("login/lg-pass", vl.x + pwrow.x + self.x + x, vl.y + pwrow.y + self.y + y); }
+                menu-key(k) => { root.ctx-key(k); }
+                fid: "login/lg-pass";
+                label: "Password";
+                placeholder: Vm.login-edit ? "Leave empty to keep the saved password" : "";
+                password: !Vm.login-pass-shown;
+                value <=> Api.login-password;
+                nav-key(k, c, a) => { return Api.field-key("login/lg-pass", k, c, a); }
+            }
+            VerticalLayout {
+                alignment: end;
+                Cta { fid: "login/pwshow"; label: Vm.login-pass-shown ? "Hide" : "Show"; h: 68px; pad: 26px; }
+            }
+        }
+        Rectangle { height: 22px; }
+        // `.err`: min-height 30, margin-bottom 14, coral 600
+        Text { text: Vm.login-error; font-size: 24px * T.ts; font-weight: 600; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 30px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.coral-text; }
+        Rectangle { height: 14px; }       // `.actions` margin-top 12 collapses into it
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Cta { fid: "login/signin"; label: Vm.login-busy ? "Checking…" : Vm.login-edit ? "Save" : "Sign in"; primary: true; }
+            if Vm.login-can-back: Cta { fid: "login/go:providers"; label: "Back"; }
+            if Vm.login-account && !Vm.login-edit: Cta { fid: "login/go:account"; label: "Sign in to your IPTViewer account"; }
+        }
+        Rectangle { height: 30px; }
+        Text {
+            text: "Your login stays on this PC, in Windows’ own credential store.";
+            font-size: 20px * T.ts;
+            height: 27px * T.ts;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: T.dim;
+        }
+    }
+    // a press anywhere else closes the menu
+    if root.ctx-open: TouchArea {
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.ctx-open = false; }
+        }
+    }
+    if root.ctx-open: Rectangle {
+        x: root.ctx-x;
+        y: root.ctx-y;
+        width: 260px;
+        height: 4 * 52px + 16px;
+        border-radius: 12px;
+        background: T.surface;
+        border-width: 1px;
+        border-color: T.line;
+        TouchArea { }       // a press on the panel's own edge does not close it
+        for it[i] in root.ctx-items: Rectangle {
+            x: 8px;
+            y: 8px + i * 52px;
+            width: parent.width - 16px;
+            height: 52px;
+            border-radius: 8px;
+            background: it.on && i == root.ctx-index ? T.text : transparent;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: it.label;
+                font-size: 22px * T.ts;
+                font-weight: 600;
+                vertical-alignment: center;
+                color: !it.on ? T.faint : i == root.ctx-index ? T.ground : T.text;
+            }
+            TouchArea {
+                mouse-cursor: it.on ? pointer : default;
+                changed has-hover => {
+                    if self.has-hover && it.on { root.ctx-index = i; }
+                }
+                clicked => { root.ctx-run(i); }
+            }
+        }
+    }
+}
+
+// The IPTViewer account (not in the mockup, 2026-12-19): Settings › Sync across devices.
+// The Sign in look: email and password, Sign in, Create account, Forgot password?, Back.
+export component AccountScreen inherits Rectangle {
+    // the right-click edit menu, as on Sign in
+    property <bool> ctx-open;
+    property <string> ctx-fid;
+    property <length> ctx-x;
+    property <length> ctx-y;
+    property <int> ctx-index;
+    property <bool> ctx-pass: root.ctx-fid == "account/ac-pass";
+    property <bool> ctx-empty: (root.ctx-fid == "account/ac-email" ? Api.account-email : Api.account-password) == "";
+    property <[{label: string, on: bool}]> ctx-items: [
+        { label: "Paste", on: true },
+        { label: "Copy", on: !root.ctx-pass && !root.ctx-empty },
+        { label: "Cut", on: !root.ctx-pass && !root.ctx-empty },
+        { label: "Select all", on: !root.ctx-empty },
+    ];
+    function ctx-show(fid: string, x: length, y: length) {
+        root.ctx-fid = fid;
+        root.ctx-x = min(x, Nav.stage-w - 260px - 20px);
+        root.ctx-y = min(y, Nav.stage-h - 224px - 20px);
+        root.ctx-index = 0;
+        root.ctx-open = true;
+    }
+    function ctx-run(i: int) {
+        if !root.ctx-items[i].on { return; }
+        root.ctx-open = false;
+        if root.ctx-fid == "account/ac-email" { f-email.edit(i); } else { f-pass.edit(i); }
+    }
+    function ctx-step(d: int) {
+        root.ctx-index = Math.mod(root.ctx-index + d + 4, 4);
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = Math.mod(root.ctx-index + d + 4, 4); }
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = Math.mod(root.ctx-index + d + 4, 4); }
+        if !root.ctx-items[root.ctx-index].on { root.ctx-index = 0; }
+    }
+    function ctx-key(k: string) {
+        if k == Key.DownArrow { root.ctx-step(1); }
+        else if k == Key.UpArrow { root.ctx-step(-1); }
+        else if k == Key.Return || k == " " { root.ctx-run(root.ctx-index); }
+        else if k == Key.Escape || k == Key.Backspace || k == Key.LeftArrow || k == Key.RightArrow || k == Key.Tab { root.ctx-open = false; }
+    }
+    vl := VerticalLayout {
+        x: (Nav.stage-w - 760px) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2;
+        width: 760px;
+        height: self.preferred-height;
+        alignment: start;
+        Wordmark { size: 56px; lh: 64px; }
+        Rectangle { height: 56px; }
+        Text { text: "IPTViewer account"; font-size: 44px * T.ts; font-weight: 800; height: 56px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: "Sync My list, watch history, skip marks and settings across your devices."; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.muted; }
+        Rectangle { height: 34px; }
+        f-email := Field {
+            menu-open: root.ctx-open;
+            context(x, y) => { root.ctx-show("account/ac-email", vl.x + self.x + x, vl.y + self.y + y); }
+            menu-key(k) => { root.ctx-key(k); }
+            fid: "account/ac-email";
+            label: "Email";
+            placeholder: "you@example.com";
+            value <=> Api.account-email;
+            nav-key(k, c, a) => { return Api.field-key("account/ac-email", k, c, a); }
+        }
+        Rectangle { height: 22px; }
+        f-pass := Field {
+            menu-open: root.ctx-open;
+            context(x, y) => { root.ctx-show("account/ac-pass", vl.x + self.x + x, vl.y + self.y + y); }
+            menu-key(k) => { root.ctx-key(k); }
+            fid: "account/ac-pass";
+            label: "Password";
+            placeholder: "At least 8 characters";
+            password: true;
+            value <=> Api.account-password;
+            nav-key(k, c, a) => { return Api.field-key("account/ac-pass", k, c, a); }
+        }
+        Rectangle { height: 22px; }
+        // the error line (coral), or what happened (the reset email: muted)
+        Text { text: Vm.account-message; font-size: 24px * T.ts; font-weight: 600; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 30px * T.ts; vertical-alignment: center; wrap: word-wrap; color: Vm.account-message-ok ? T.muted : T.coral-text; }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Cta { fid: "account/acsignin"; label: Vm.account-busy ? "Please wait…" : "Sign in"; primary: true; }
+            Cta { fid: "account/accreate"; label: "Create account"; }
+            Cta { fid: "account/back"; label: "Back"; }
+        }
+        Rectangle { height: 22px; }
+        HorizontalLayout {
+            alignment: start;
+            Cta { fid: "account/acforgot"; label: "Forgot password?"; h: 68px; pad: 26px; }
+        }
+        Rectangle { height: 30px; }
+        Text {
+            text: "Your IPTV provider’s password is never synced: it stays on each device.";
+            font-size: 20px * T.ts;
+            height: 27px * T.ts;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: T.dim;
+        }
+    }
+    if root.ctx-open: TouchArea {
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.ctx-open = false; }
+        }
+    }
+    if root.ctx-open: Rectangle {
+        x: root.ctx-x;
+        y: root.ctx-y;
+        width: 260px;
+        height: 4 * 52px + 16px;
+        border-radius: 12px;
+        background: T.surface;
+        border-width: 1px;
+        border-color: T.line;
+        TouchArea { }
+        for it[i] in root.ctx-items: Rectangle {
+            x: 8px;
+            y: 8px + i * 52px;
+            width: parent.width - 16px;
+            height: 52px;
+            border-radius: 8px;
+            background: it.on && i == root.ctx-index ? T.text : transparent;
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                text: it.label;
+                font-size: 22px * T.ts;
+                font-weight: 600;
+                vertical-alignment: center;
+                color: !it.on ? T.faint : i == root.ctx-index ? T.ground : T.text;
+            }
+            TouchArea {
+                mouse-cursor: it.on ? pointer : default;
+                changed has-hover => {
+                    if self.has-hover && it.on { root.ctx-index = i; }
+                }
+                clicked => { root.ctx-run(i); }
+            }
+        }
+    }
+}
+
+export component SyncScreen inherits Rectangle {
+    VerticalLayout {
+        x: (Nav.stage-w - 760px) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2;
+        width: 760px;
+        height: self.preferred-height;
+        alignment: start;
+        Wordmark { size: 56px; lh: 64px; }
+        Rectangle { height: 56px; }
+        Text { text: "Getting your catalogue"; font-size: 44px * T.ts; font-weight: 800; height: 56px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: Vm.sync-note; font-size: 24px * T.ts; height: 32.4px * T.ts; vertical-alignment: center; color: T.muted; }
+        Rectangle { height: 34px; }
+        // `.syncrow`: label | count, then the bar; row gap 10, 26px under each
+        for r in Vm.sync-rows: VerticalLayout {
+            padding-bottom: 26px;
+            spacing: 10px;
+            HorizontalLayout {
+                Text { text: r.label; font-size: 24px * T.ts; font-weight: 600; height: 32.4px * T.ts; vertical-alignment: center; horizontal-stretch: 1; color: r.done ? T.text : T.dim; }
+                Text { text: r.count; font-size: 24px * T.ts; height: 32.4px * T.ts; vertical-alignment: center; color: r.done ? T.text : T.dim; }
+            }
+            Bar { pct: r.pct; }
+        }
+    }
+}
+
+export component ExpiredScreen inherits Rectangle {
+    VerticalLayout {
+        x: (Nav.stage-w - 760px) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2;
+        width: 760px;
+        height: self.preferred-height;
+        alignment: start;
+        Wordmark { size: 56px; lh: 64px; }
+        Rectangle { height: 56px; }
+        Text { text: "Your account has expired"; font-size: 44px * T.ts; font-weight: 800; height: 56px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: Vm.expired-meta; font-size: 24px * T.ts; height: self.preferred-height > 75px * T.ts ? self.preferred-height : 32.4px * T.ts * 2; vertical-alignment: top; wrap: word-wrap; color: T.muted; }
+        Rectangle { height: 34px; }       // `.actions` margin-top 12 collapses into it
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            Cta { fid: "expired/go:sync"; label: "Try again"; primary: true; }
+            Cta { fid: "expired/go:login"; label: "Sign in with another account"; }
+        }
+    }
+}
+
+// The Providers screen (PC addition): every saved provider with its status and last sync,
+// Add provider, and Remove (asks for a second press, like Settings' clear rows).
+component ProviderRow inherits Focusable {
+    in property <ProviderVM> vm;
+    height: 128px;
+    border-radius: 12px;
+    background: root.focused ? T.text : T.surface;
+    property <color> fg: root.focused ? T.ground : T.text;
+    property <color> sub: root.focused ? T.ground : T.muted;
+    VerticalLayout {
+        x: 28px;
+        width: parent.width - 56px;
+        alignment: center;
+        spacing: 4px;
+        Text { text: root.vm.name; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 28px * T.ts; font-weight: 800; height: 36px * T.ts; vertical-alignment: center; overflow: elide; color: root.fg; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 12px; height: 12px; border-radius: 6px; background: root.vm.tone == 1 ? #3DBE6B : root.vm.tone == 2 ? T.coral : T.dim; }
+            }
+            Text { text: root.vm.status; font-size: 22px * T.ts; font-weight: 600; height: 30px * T.ts; vertical-alignment: center; overflow: elide; color: root.fg; }
+        }
+        if root.vm.synced != "": Text { text: root.vm.synced; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; overflow: elide; color: root.sub; }
+    }
+}
+
+export component ProvidersScreen inherits Rectangle {
+    // 920 wide (the forms keep 760): the name keeps its room beside Edit and Remove
+    VerticalLayout {
+        x: (Nav.stage-w - 920px) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2;
+        width: 920px;
+        height: self.preferred-height;
+        alignment: start;
+        Wordmark { size: 56px; lh: 64px; }
+        Rectangle { height: 56px; }
+        Text { text: "Choose a provider"; font-size: 44px * T.ts; font-weight: 800; height: 56px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 10px; }
+        Text { text: "Each provider keeps its own lists, history, My list and favourites."; font-size: 24px * T.ts; height: 32.4px * T.ts; vertical-alignment: center; color: T.muted; }
+        Rectangle { height: 34px; }
+        // at most four rows show; more scroll. The scrolling area reaches 12px past the
+        // column on each side (padded back by as much), so the focus rings are not cut.
+        Rectangle {
+            height: min(Vm.provider-rows.length, 4) * (128px + 16px);
+            VZone {
+                x: -12px;
+                width: parent.width + 24px;
+                height: parent.height;
+                zid: "providers/list";
+                margin: 60px;
+                gap: 16px;
+                pad-left: 12px;
+                pad-right: 12px;
+                for r in Vm.provider-rows: HorizontalLayout {
+                    spacing: 12px;
+                    ProviderRow { vm: r; fid: r.fid; zone: "providers/list"; horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        Cta { fid: r.edit-fid; zone: "providers/list"; label: "Edit"; h: 68px; pad: 26px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Cta { fid: r.del-fid; zone: "providers/list"; label: r.confirm ? "Press again to remove" : "Remove"; h: 68px; pad: 26px; }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 18px; }
+        HorizontalLayout {
+            alignment: start;
+            Cta { fid: "providers/provadd"; label: "Add provider"; primary: Vm.provider-rows.length == 0; }
+        }
+        Rectangle { height: 30px; }
+        Text {
+            text: "Logins stay on this PC, in Windows’ own credential store.";
+            font-size: 20px * T.ts;
+            height: 27px * T.ts;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: T.dim;
+        }
+    }
+}

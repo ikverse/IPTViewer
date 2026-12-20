@@ -1,0 +1,28 @@
+# The brain for the Samsung TV: the shared core (`core/`) built to WebAssembly.
+# Built with `node build.mjs` (nightly Rust: see rust-toolchain.toml and .cargo/config.toml).
+[package]
+name = "iptviewer-core-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# the brain shared with the Android app (the core with no SQLite and no network: the TV
+# keeps its data in IndexedDB and fetches through the browser)
+iptviewer-core-brain = { path = "../../core-brain" }
+# must be the same version as the wasm-bindgen tool that makes the JavaScript side
+wasm-bindgen = "=0.2.130"
+serde_json = "1"
+
+[profile.release]
+# built for size: 30% less code for the TV to compile at start, at about the same speed
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# its own small project, apart from the PC's workspace
+[workspace]

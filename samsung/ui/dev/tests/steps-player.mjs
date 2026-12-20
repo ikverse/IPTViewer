@@ -1,0 +1,61 @@
+// The player: movie, series (Episodes panel), live (Channels panel, CH+), panels, error.
+export default async ({ open, key, hold, ev, shot, sleep, check }) => {
+  await open('?start=detail&id=m5');
+  await key('Enter'); await sleep(800);
+  await shot('player-01-movie');
+  await check('starts on Pause', `document.activeElement.textContent.trim() === 'Pause'`);
+  await check('time bar shown', `!document.querySelector('.ptime').hidden`);
+  await key('ArrowRight', 9);
+  await check('Settings at the right end', `document.activeElement.textContent.trim() === 'Settings'`);
+  await key('Enter'); await sleep(300);
+  await shot('player-02-settings');
+  await key('Enter'); await sleep(300);
+  await shot('player-03-tracks');
+  await check('Audio and subtitles open', `document.querySelector('#player .ppanel .ptitle').textContent === 'Audio'`);
+  await key('ArrowDown', 3); await key('Enter'); await sleep(700);
+  await shot('player-03b-subtitles');
+  await check('subtitles drawn over the video', `document.querySelector('.psubs').textContent.length > 0`);
+  await check('subtitle line breaks kept', `getComputedStyle(document.querySelector('.psubs')).whiteSpace === 'pre-line'`);
+  await key('ArrowDown', 2); await sleep(100); await check('on subtitles Off', `document.activeElement.textContent.indexOf('Off') === 0`); await key('Enter'); await sleep(300);
+  await check('subtitles Off clears the line', `document.querySelector('.psubs').textContent === ''`);
+  await key('Escape'); await sleep(250);
+  await check('Back returns to Settings', `document.querySelector('#player .ppanel .ptitle').textContent === 'Settings' && !document.querySelector('#player .ppanel').classList.contains('closed')`);
+  await key('Escape'); await sleep(250);
+  await check('Back again closes the panel', `document.querySelector('#player .ppanel').classList.contains('closed')`);
+  await sleep(4500);
+  await shot('player-04-hidden');
+  await check('controls fade while playing', `document.querySelector('#player').classList.contains('hideui')`);
+  await check('page see-through while playing', `(() => { const t = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent'; return document.documentElement.classList.contains('seethrough') && [document.documentElement, document.body, document.getElementById('stage')].every(e => t(getComputedStyle(e).backgroundColor)); })()`);
+  await ev(`window.__p0 = document.querySelector('.ptime span').textContent`);
+  await key('.'); await sleep(200);
+  await check('full stop (fast-forward) jumps 10 s', `/^\\d+:\\d\\d$/.test(document.querySelector('#toast').textContent)`);
+  await key('5'); await sleep(200);
+  await check('5 jumps to 50%', `/^50%/.test(document.querySelector('#toast').textContent)`);
+  await key('Escape'); await sleep(300);
+  await check('page solid again after the player', `!document.documentElement.classList.contains('seethrough')`);
+
+  await open('?start=player&id=s1:1:7');
+  await sleep(600);
+  await check('series has Episodes', `!!document.querySelector('[data-b="Episodes"]')`);
+  await key('ArrowRight', 3); await key('Enter'); await sleep(400);
+  await shot('player-05-episodes');
+  await check('Episodes panel titled with the season', `document.querySelector('#player .ppanel .ptitle').textContent === 'Season 1'`);
+
+  await open('?start=player&id=c1');
+  await sleep(600);
+  await shot('player-06-live');
+  await check('no time bar on live', `document.querySelector('.ptime').hidden`);
+  await check('starts on Channels', `document.activeElement.textContent.trim() === 'Channels'`);
+  await key('Enter'); await sleep(400);
+  await shot('player-07-channels');
+  await key('Escape'); await sleep(200);
+  await key('PageUp'); await sleep(500);
+  await check('CH+ changes channel', `/STADIUM 2/.test(document.querySelector('.ptop h1').textContent)`);
+  await key('ArrowRight', 2); await key('Enter'); await sleep(400);
+  await shot('player-08-quality');
+
+  await open('?start=player&id=c27');
+  await sleep(1200);
+  await shot('player-09-error');
+  await check('error state with Try again', `document.activeElement.textContent === 'Try again'`);
+};

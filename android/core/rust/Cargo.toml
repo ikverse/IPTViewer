@@ -1,0 +1,29 @@
+# The brain for Android: the shared brain (`core-brain/`) behind a thin JNI layer, called by
+# `app.iptviewer.core.NativeBrain` in the `:core` module. Built by Gradle (`:core`'s
+# `rustAndroid` task, with cargo-ndk) for arm64-v8a and armeabi-v7a, and for this PC
+# (`rustHost`) so the JVM unit tests run the real brain with no emulator.
+[package]
+name = "iptviewer-brain-jni"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "iptviewer_brain"
+crate-type = ["cdylib"]
+
+[dependencies]
+iptviewer-core-brain = { path = "../../../core-brain" }
+# the raw JNI types only: every text crosses as UTF-8 bytes, so nothing needs more
+jni-sys = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# panics stay catchable: a panic answers that one call with an error instead of ending the app
+panic = "unwind"
+strip = true
+
+# its own small project, apart from the PC's workspace
+[workspace]

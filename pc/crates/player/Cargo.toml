@@ -1,0 +1,22 @@
+[package]
+name = "iptviewer-player"
+version = "0.1.0"
+edition = "2021"
+description = "IPTViewer PC player: libmpv wrapper drawing video under a Slint window"
+publish = false
+
+[dependencies]
+# Pinned exactly: the video underlay relies on Slint's rendering notifier and on the
+# FemtoVG (OpenGL) renderer; see STATUS.md before changing.
+# `unstable-winit-030` is only needed for the example's hidden proof window.
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+glow = "=0.18.0"
+# libmpv-2.dll is loaded at run time, so the crate builds without the library.
+libloading = "=0.9.1"
+
+[dev-dependencies]
+png = "=0.18.1"
+
+[[example]]
+name = "overlay"
+path = "examples/overlay.rs"

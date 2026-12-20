@@ -1,0 +1,274 @@
+// View models: plain structs the app fills. Every `fid` is a focus id "scope/act#n"
+// (see theme.slint); `act` strings follow the mockup's data-act values.
+
+export struct PosterVM {
+    fid: string,
+    id: string,             // the movie or series ("m3", "s1")
+    listed: bool,           // in My list (the heart is filled)
+    heart: bool,            // the heart shows when the tile is enlarged
+    title: string,
+    caption: string,        // `.cap` under the name: "2026 · Action"
+    color: color,
+    poster: image,
+    has-poster: bool,
+}
+
+export struct PosterRowVM {
+    items: [PosterVM],
+}
+
+export struct WideVM {
+    fid: string,
+    id: string,             // the movie, or the episode's series (for My list)
+    key: string,            // the saved position ("m3", "s1:2:5")
+    listed: bool,
+    title: string,
+    sub: string,            // "S1 E4 · 26:34 left"
+    color: color,
+    still: image,           // the left-off picture
+    has-still: bool,
+    pct: float,
+    // a channel of "Continue watching live TV" (not in the mockup): `id` and `key` are the
+    // channel's id, `listed` its favourite star; no bar, a LIVE badge before `sub`
+    live: bool,
+}
+
+// kind: 0 poster row of 8, 1 wide tiles of 5 (Continue watching, Continue watching live TV)
+export struct RowVM {
+    title: string,
+    kind: int,
+    posters: [PosterVM],
+    wides: [WideVM],
+}
+
+export struct HeroVM {
+    kicker: string,
+    title: string,
+    meta: string,
+    color: color,
+    poster: image,
+    has-poster: bool,
+    play-fid: string,
+    info-fid: string,
+    list-fid: string,
+    list-label: string,
+    // the banner turns through `count` movies; `index` is the one shown
+    index: int,
+    count: int,
+}
+
+export struct TabVM {
+    fid: string,
+    label: string,
+    small: string,
+    on: bool,
+    open: bool,
+}
+
+// Live TV category list: kind 0 category, 1 the "Filter" heading, 2 a filter
+export struct CatVM {
+    fid: string,
+    kind: int,
+    label: string,
+    small: string,
+    on: bool,
+    // a red dot before `small`: Matches while a match is live (PC addition, 2026-12-18)
+    dot: bool,
+}
+
+// Live TV › Matches (PC addition, 2026-12-18, docs/matches.md): a channel button on a card
+// that shows on two or more of the provider's channels
+export struct MChanVM {
+    fid: string,
+    label: string,
+}
+
+// One match card: 437 x 196 on the 1920 stage
+export struct MCardVM {
+    fid: string,
+    home: string,
+    away: string,
+    home-logo: image,
+    away-logo: image,
+    home-has: bool,
+    away-has: bool,
+    home-ini: string,
+    away-ini: string,
+    competition: string,
+    // "20:58" for a coming match; a live one shows the LIVE badge
+    time: string,
+    live: bool,
+    // "▶ BEIN SPORT 1" with one channel, "" with none or several (`chans`)
+    channel: string,
+    // right of the bottom line: "since 20:58", "OK opens the channel", "Not in your channels"
+    note: string,
+    chans: [MChanVM],
+}
+
+// A line of the Matches grid: kind 0 a heading ("Live now", "Today"), 1 up to three cards
+export struct MRowVM {
+    kind: int,
+    title: string,
+    cards: [MCardVM],
+}
+
+export struct ChanRowVM {
+    fid: string,
+    fav-fid: string,
+    fav: bool,
+    num: string,
+    name: string,
+    dot: color,
+}
+
+// One quality button under the Live TV preview (PC addition, 2026-12-18), placed by the
+// controller: x/y inside the button area, w its width (the buttons wrap onto more lines).
+export struct QualVM {
+    fid: string,
+    label: string,
+    first: bool,            // the Default one: "Default" after the name, thin outline
+    x: length,
+    y: length,
+    w: length,
+}
+
+export struct PreviewVM {
+    name: string,
+    color: color,
+    kicker: string,         // "7 · Nile Sports"
+    show: bool,
+    pic-fid: string,        // the picture: plays the Default quality
+    quals: [QualVM],        // every version, best first
+    quals-h: length,        // height of the button area
+    hint: string,
+}
+
+export struct EpisodeVM {
+    fid: string,
+    num: string,
+    title: string,
+    state: string,          // "48:07", "26:34 left", "Watched"
+    color: color,
+    still: image,
+    has-still: bool,
+    pct: float,             // bar shown when 0 < pct < 95
+}
+
+export struct DetailVM {
+    is-series: bool,
+    color: color,
+    poster: image,
+    has-poster: bool,
+    kicker: string,
+    title: string,
+    meta: string,
+    tagline: string,
+    primary-fid: string,
+    primary-label: string,
+    list-fid: string,
+    list-label: string,
+    from-cats: string,
+    from-listed: string,
+    more-title: string,
+}
+
+export struct KeyVM {
+    fid: string,
+    label: string,
+}
+
+export struct KeyRowVM {
+    items: [KeyVM],
+}
+
+// A line of the search results or of a side panel.
+// kind 0 heading (`h2`), 1 option row, 2 "Filters understood" line, 3 empty note
+export struct ResVM {
+    kind: int,
+    fid: string,
+    title: string,
+    title-em: string,
+    sub: string,
+    side: string,
+    onair: bool,
+    num: string,
+    dot: int,               // 0 none, 1 big, 2 big square
+    dot-color: color,
+    // the square's picture when there is one (PC addition): a poster (2), a logo (1)
+    pic: image,
+    has-pic: bool,
+    on: bool,
+}
+
+export struct PBtnVM {
+    fid: string,
+    label: string,
+    icon: int,              // IconKind as a number: see icon-of() in player.slint
+    icon-after: bool,
+    icon-only: bool,        // a square with the icon alone (seek, play/pause); PC, 2026-12-18
+}
+
+export struct KeyHelpVM {
+    keys: string,
+    what: string,
+}
+
+export struct PlayerVM {
+    show: bool,
+    error: bool,
+    color: color,
+    video-title: string,
+    live: bool,
+    kicker: string,
+    title: string,
+    time-left: string,
+    time-right: string,
+    pct: float,
+    ui: bool,               // controls showing (they hide after 5 s of playing)
+    dim: bool,              // a panel is open
+    skip-fid: string,
+    skip-label: string,
+    skip-next-icon: bool,
+    panel: int,             // 0 none, 1 list of options
+    error-meta: string,
+    len: float,             // seconds; the time bar's length (movies and episodes)
+    seek-fid: string,       // the time bar's focus id ("" for live channels)
+    // the mute button and volume bar beside Settings (PC addition, 2026-12-18)
+    mute-fid: string,
+    vol-fid: string,
+    vol: float,             // 0..100, the level the sound plays at
+    muted: bool,
+    // the play/pause sign in the middle: goes up by one at each play or pause, which shows
+    // it for a moment; flash-paused says which sign (pause when it just paused)
+    flash: int,
+    flash-paused: bool,
+}
+
+// Settings list: kind 0 group heading, 1 row you can press, 2 information row
+export struct SRowVM {
+    kind: int,
+    fid: string,
+    title: string,
+    side: string,
+    // a second line under the title (Settings › Matches), "" for none
+    sub: string,
+}
+
+// A row of the Providers screen (PC addition): one saved provider.
+export struct ProviderVM {
+    fid: string,            // choosing it opens that provider's lists
+    edit-fid: string,       // its Edit button
+    del-fid: string,        // its Remove button
+    name: string,
+    status: string,         // "Active until 1 January 2030", "Expired", "Can't be reached", "Checking…"
+    tone: int,              // 0 neutral (checking), 1 fine, 2 a problem
+    synced: string,         // "Last synced today at 21:04"
+    confirm: bool,          // Remove was pressed once: the button asks for a second press
+}
+
+export struct SyncRowVM {
+    label: string,
+    count: string,
+    pct: float,
+    done: bool,
+}

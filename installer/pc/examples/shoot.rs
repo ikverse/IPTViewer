@@ -1,0 +1,117 @@
+//! Pictures of every installer screen, drawn in memory (no window on screen), with made-up TVs.
+//!     cargo run -p iptviewer-installer --example shoot -- <output folder>
+
+use std::cell::Cell;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
+
+slint::include_modules!();
+
+struct Headless {
+    window: Rc<MinimalSoftwareWindow>,
+    clock: Rc<Cell<Duration>>,
+}
+
+impl Platform for Headless {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+    fn duration_since_start(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+const W: u32 = 1040;
+const H: u32 = 720;
+
+fn save(window: &MinimalSoftwareWindow, clock: &Cell<Duration>, path: &Path) {
+    clock.set(clock.get() + Duration::from_millis(400));
+    slint::platform::update_timers_and_animations();
+    let mut buf = vec![PremultipliedRgbaColor::default(); (W * H) as usize];
+    for _ in 0..3 {
+        window.request_redraw();
+        window.draw_if_needed(|r| {
+            r.render(&mut buf, W as usize);
+        });
+    }
+    let mut bytes = Vec::with_capacity((W * H * 3) as usize);
+    for p in &buf {
+        bytes.extend_from_slice(&[p.red, p.green, p.blue]);
+    }
+    let f = std::fs::File::create(path).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), W, H);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(&bytes).unwrap();
+    println!("{}", path.display());
+}
+
+fn main() {
+    let out = std::path::PathBuf::from(std::env::args().nth(1).expect("give an output folder"));
+    std::fs::create_dir_all(&out).unwrap();
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(Duration::ZERO));
+    slint::platform::set_platform(Box::new(Headless { window: window.clone(), clock: clock.clone() })).unwrap();
+    let w = AppWindow::new().unwrap();
+    w.show().unwrap();
+    window.set_size(PhysicalSize::new(W, H));
+    w.set_version("IPTViewer Installer 0.1.0".into());
+    let shot = |name: &str| save(&window, &clock, &out.join(format!("{name}.png")));
+
+    w.set_screen(0);
+    shot("0-welcome");
+
+    w.set_screen(1);
+    w.set_my_ip("192.168.1.23".into());
+    shot("1-devmode");
+
+    w.set_screen(2);
+    w.set_searching(true);
+    w.set_search_progress(0.42);
+    shot("2a-searching");
+    w.set_searching(false);
+    let tvs = vec![
+        Tv { name: "Living room TV".into(), model: "UA60AU8000UXEG".into(), ip: "192.168.1.50".into(), status: "Ready".into(), ready: true },
+        Tv { name: "Bedroom".into(), model: "QE55Q60CAUXXN".into(), ip: "192.168.1.61".into(), status: "Developer mode is off".into(), ready: false },
+        Tv { name: "Kitchen".into(), model: "UE43CU7100".into(), ip: "192.168.1.72".into(), status: "Developer mode is set to 192.168.1.9, not this PC".into(), ready: false },
+    ];
+    w.set_tvs(ModelRc::new(VecModel::from(tvs)));
+    w.set_typed_ip("".into());
+    shot("2b-found");
+    w.set_connecting(true);
+    shot("2c-connecting");
+    w.set_connecting(false);
+
+    w.set_tv_name("Living room TV".into());
+    w.set_screen(3);
+    shot("3a-signin");
+    w.set_signin_waiting(true);
+    shot("3b-signin-waiting");
+    w.set_signin_step("Asking Samsung for your TV certificate…".into());
+    shot("3c-signin-certificate");
+    w.set_signin_waiting(false);
+    w.set_adding_tv(true);
+    shot("3d-add-tv");
+
+    w.set_screen(4);
+    w.set_progress(0.47);
+    w.set_progress_text("Sending the app to the TV (74%)".into());
+    shot("4-installing");
+
+    w.set_screen(5);
+    w.set_certificate_line("Your Samsung certificate covers 2 TVs and works until 18 Dec 2027. It is kept on this PC.".into());
+    shot("5-done");
+
+    w.set_screen(6);
+    w.set_problem_title("The TV refused the certificate".into());
+    w.set_problem_text("If IPTViewer is already on this TV from an earlier install (for example from Tizen Studio), remove the old one and install again. That clears its saved sign-in and watch positions. Otherwise restart the TV and try again.".into());
+    w.set_problem_detail("app_id[IPTViewer1.IPTViewer] install failed[118, -12], reason: Check certificate error".into());
+    w.set_problem_can_remove(true);
+    w.set_problem_back_label("Pick another TV".into());
+    shot("6-problem");
+}

@@ -1,0 +1,309 @@
+// Buttons, tabs, list options, toast: the mockup's controls with their focus looks.
+import { T, Nav } from "../theme.slint";
+import { Focusable, Icon, IconKind, Ring } from "base.slint";
+
+// CSS `.navb`: top bar button. `.on` = coral underline; focus = white fill, dark text.
+export component NavButton inherits Focusable {
+    in property <string> label;
+    in property <IconKind> icon: IconKind.none;
+    in property <bool> on;
+    height: 52px;
+    border-radius: root.focused ? 8px : 0px;
+    background: root.focused ? T.text : transparent;
+    if root.on && !root.focused: Rectangle {
+        x: 0;
+        y: parent.height - 3px;
+        width: parent.width;
+        height: 3px;
+        background: T.coral;
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 10px;
+        alignment: start;
+        if root.icon != IconKind.none: VerticalLayout {
+            alignment: center;
+            Icon {
+            kind: root.icon;
+            size: 26px;
+            tint: root.focused ? T.ground : (root.on ? T.text : T.muted);
+        }
+        }
+        Text {
+            text: root.label;
+            font-weight: 600;
+            font-size: 24px * T.ts;
+            vertical-alignment: center;
+            color: root.focused ? T.ground : (root.on ? T.text : T.muted);
+        }
+    }
+}
+
+// CSS `.cta`: 64px button; `.primary` coral. Focus: white fill + 4px coral ring 4px out.
+export component Cta inherits Focusable {
+    in property <string> label;
+    in property <bool> primary;
+    in property <IconKind> icon: IconKind.none;
+    in property <length> h: 64px;
+    in property <length> pad: 32px;
+    height: root.h;
+    border-radius: 10px;
+    background: root.focused ? T.text : (root.primary ? T.coral : T.cta-bg);
+    if root.focused: Ring { radius: 10px; tint: T.coral; tw: root.width; th: root.height; }
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 12px;
+        alignment: start;
+        if root.icon != IconKind.none: VerticalLayout {
+            alignment: center;
+            Icon {
+            kind: root.icon;
+            size: 24px;
+            tint: root.focused ? T.ground : (root.primary ? T.on-coral : T.text);
+        }
+        }
+        Text {
+            text: root.label;
+            font-size: 24px * T.ts;
+            font-weight: root.primary ? 800 : 600;
+            vertical-alignment: center;
+            color: root.focused ? T.ground : (root.primary ? T.on-coral : T.text);
+        }
+    }
+}
+
+// CSS `.tab` (tab rows) and `.filters .tab` (filter names and values).
+export component Tab inherits Focusable {
+    in property <string> label;
+    in property <string> small;          // count in a value row
+    in property <bool> on;
+    in property <bool> open;             // the filter whose value row is showing
+    in property <bool> filter;           // `.filters .tab`: filled background
+    height: 48px;
+    border-radius: (root.on && !root.filter && !root.focused) ? 0px : 8px;
+    background: root.focused ? T.text : root.filter ? (root.on ? T.surface-3 : T.surface) : transparent;
+    if !root.focused && ((root.on && !root.filter) || root.open): Rectangle {
+        x: 0;
+        y: parent.height - 3px;
+        width: parent.width;
+        height: 3px;
+        background: T.coral;
+        // `.filters .tab.open` keeps its 8px corners: the inset shadow follows them
+        border-radius: root.open ? 2px : 0px;
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 10px;
+        alignment: start;
+        Text {
+            text: root.label;
+            font-size: 24px * T.ts;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.focused ? T.ground : ((root.on || root.open) ? T.text : T.muted);
+        }
+        if root.small != "": Text {
+            text: root.small;
+            font-size: 18px * T.ts;
+            font-weight: 400;
+            vertical-alignment: center;
+            color: root.focused ? T.faint : T.dim;
+        }
+    }
+}
+
+// CSS `.pbtn`: player control button; `.skip` is the larger light Skip button.
+export component PBtn inherits Focusable {
+    in property <string> label;
+    in property <IconKind> icon: IconKind.none;
+    in property <bool> icon-after;
+    in property <bool> skip;
+    // PC addition: 48px high, for the player's top bar
+    in property <bool> slim;
+    // PC addition (2026-12-18): a 48px square with the icon alone (seek, play/pause, mute);
+    // the label is kept for the app's own use but not drawn
+    in property <bool> icon-only;
+    // the player's buttons are compact on PC (2026-12-18): 48px high, 16px sides, 20px text
+    height: root.skip ? 68px : 48px;
+    border-radius: 10px;
+    background: root.skip ? (root.focused ? T.coral : T.skip-bg) : (root.focused ? T.text : T.pbtn-bg);
+    property <color> fg: (root.skip || root.focused) ? T.ground : T.text;
+    property <bool> big: root.skip || root.slim;
+    property <length> isz: root.icon-only ? 26px : root.big ? 22px : 20px;
+    HorizontalLayout {
+        // icon-only: 11 + 26 + 11 = a 48px square
+        padding-left: root.icon-only ? 11px : root.skip ? 32px : root.slim ? 20px : 16px;
+        padding-right: root.icon-only ? 11px : root.skip ? 32px : root.slim ? 20px : 16px;
+        spacing: root.big ? 10px : 8px;
+        alignment: start;
+        if root.icon != IconKind.none && !root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+            kind: root.icon;
+            size: root.isz;
+            tint: root.fg;
+        }
+        }
+        if !root.icon-only: Text {
+            text: root.label;
+            font-size: root.skip ? 24px * T.ts : root.slim ? 22px * T.ts : 20px * T.ts;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.fg;
+        }
+        if root.icon != IconKind.none && root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+            kind: root.icon;
+            size: root.isz;
+            tint: root.fg;
+        }
+        }
+    }
+}
+
+// The coloured square of a result or option row (CSS `.dot.big` and `.dot.big.sq`).
+export enum DotKind { none, big, sq }
+
+// CSS `.res` / `.popt`: a list option. min-height 76 (64 in the profile menu), padding 6 18.
+export component Option inherits Focusable {
+    in property <string> title;
+    in property <string> title-em;       // `.rtitle em`
+    in property <string> sub;            // `.rsub`
+    in property <string> side;           // `.rside`
+    in property <bool> onair;            // `.rside.onair`
+    in property <string> num;            // `.num` before the title (channel list)
+    in property <DotKind> dot: DotKind.none;
+    in property <color> dot-color;
+    // PC addition: the square shows this picture once it has arrived (the colour until then):
+    // a poster cropped to the 44x62 square, a channel logo fitted inside the 44x44 one
+    in property <image> pic;
+    in property <bool> has-pic;
+    in property <bool> on;               // `.popt.on`
+    in property <length> min-h: 76px;
+    min-height: root.min-h;
+    border-radius: 8px;
+    background: root.focused ? T.text : (root.on ? T.surface-on : transparent);
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 16px;
+        alignment: stretch;
+        if root.dot != DotKind.none: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px;
+                height: root.dot == DotKind.sq ? 62px : 44px;
+                border-radius: 8px;
+                background: root.dot-color;
+                clip: true;
+                if root.has-pic: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.pic;
+                    image-fit: root.dot == DotKind.sq ? cover : contain;
+                }
+            }
+        }
+        // a fixed column, so every name starts at the same place
+        if root.num != "": Text {
+            text: root.num;
+            width: 36px;
+            horizontal-alignment: right;
+            font-size: 20px * T.ts;
+            vertical-alignment: center;
+            color: root.focused ? T.on-white-dim : T.dim;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: root.title;
+                    font-size: 24px * T.ts;
+                    font-weight: 600;
+                    height: 32.4px * T.ts;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    color: root.focused ? T.ground : T.text;
+                    min-width: 0;
+                    max-width: self.preferred-width;
+                }
+                if root.title-em != "": Text {
+                    text: root.title-em;
+                    font-size: 24px * T.ts;
+                    font-weight: 400;
+                    vertical-alignment: center;
+                    color: root.focused ? T.on-white-dim : T.muted;
+                }
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-size: 20px * T.ts;
+                height: 27px * T.ts;
+                vertical-alignment: center;
+                overflow: elide;
+                color: root.focused ? T.on-white-dim : T.muted;
+            }
+        }
+        if root.side != "": Text {
+            text: root.side;
+            font-size: 20px * T.ts;
+            font-weight: root.onair ? 600 : 400;
+            vertical-alignment: center;
+            color: root.focused ? T.on-white-dim : (root.onair ? T.coral-text : T.muted);
+        }
+    }
+}
+
+// CSS `#toast`: bottom 170px, centred, white with dark text; fades in 0.15s.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> show;
+    y: Nav.stage-h - 170px - self.height;
+    x: (Nav.stage-w - self.width) / 2;
+    width: lay.preferred-width;
+    height: lay.preferred-height;
+    border-radius: 10px;
+    background: T.text;
+    opacity: root.show ? 1 : 0;
+    animate opacity { duration: 150ms; }
+    lay := HorizontalLayout {
+        padding-left: 26px;
+        padding-right: 26px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        Text {
+            text: root.text;
+            font-size: 24px * T.ts;
+            font-weight: 600;
+            height: 32.4px * T.ts;
+            vertical-alignment: center;
+            color: T.ground;
+        }
+    }
+}
+
+// Small helpers for repeated text styles.
+export component Kicker inherits Text {
+    font-size: 22px * T.ts;
+    font-weight: 600;
+    height: 29.7px * T.ts;
+    vertical-alignment: center;
+    color: T.coral-text;
+}
+
+export component Meta inherits Text {
+    font-size: 24px * T.ts;
+    height: 32.4px * T.ts;
+    vertical-alignment: center;
+    color: T.meta;
+}

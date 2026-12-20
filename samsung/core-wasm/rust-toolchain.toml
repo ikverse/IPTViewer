@@ -1,0 +1,7 @@
+# This crate alone builds with nightly Rust: 2020 Samsung TVs (Chromium 69) run only the
+# first version of WebAssembly, so Rust's standard library is rebuilt without the newer
+# features (see .cargo/config.toml). The PC keeps the normal Rust.
+[toolchain]
+channel = "nightly"
+components = ["rust-src"]
+profile = "minimal"

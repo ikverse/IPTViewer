@@ -1,0 +1,269 @@
+// What the whole app holds while it runs: where it is (the Navigator), the open overlays, the
+// filters chosen on each list, the Live TV category, the text size, the toast. It lives in the
+// activity's composition, which folding, turning and split-screen never restart; the parts
+// that are cheap to keep (where the app is, the Live TV category, the search words) are also
+// saved for when the system ends the app in the background.
+package app.iptviewer
+
+import android.os.Bundle
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.iptviewer.core.Id
+import app.iptviewer.core.Lists
+import app.iptviewer.core.PosKey
+import app.iptviewer.core.SettingKeys
+import app.iptviewer.core.Tile
+import app.iptviewer.core.TitleKind
+import app.iptviewer.core.nowSeconds
+import app.iptviewer.nav.BackResult
+import app.iptviewer.nav.Navigator
+import app.iptviewer.nav.Route
+import app.iptviewer.services.PlayKind
+import app.iptviewer.services.PlayRequest
+import app.iptviewer.services.Services
+import app.iptviewer.state.FilterRowState
+import app.iptviewer.ui.TextSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The long-press menu of a tile: My list, and Remove from Continue watching on those tiles. With
+ * [recentChannel], a Continue watching live TV channel: favourites and Remove from that row.
+ */
+data class TileMenu(val id: Id, val title: String, val listed: Boolean, val continueKey: PosKey? = null, val recentChannel: Boolean = false)
+
+/**
+ * Full screen for a resizable (freeform) window: Samsung DeX, a Chromebook, desktop windows.
+ * [available] is false in a normal full-window app, where F does nothing.
+ */
+interface WindowControl {
+    val available: Boolean
+    val fullScreen: Boolean
+    fun toggle()
+
+    /** Esc: leaves full screen; false when it was not on. */
+    fun leave(): Boolean = if (fullScreen) { toggle(); true } else false
+
+    object None : WindowControl {
+        override val available = false
+        override val fullScreen = false
+        override fun toggle() = Unit
+    }
+}
+
+/** A question with a yes and a no. */
+data class Confirm(val title: String, val text: String, val yes: String, val onYes: () -> Unit)
+
+/** The version picker of a channel (long press in Live TV). */
+data class ChannelMenu(val id: Id, val name: String, val versions: List<String>, val fav: Boolean, val category: String?)
+
+@Stable
+class AppState(
+    val services: Services,
+    val nav: Navigator,
+    val scope: CoroutineScope,
+    /** leaves the app (Back twice on Home) */
+    private val exit: () -> Unit = {},
+) {
+    val brain get() = services.brain
+
+    /** Bumped after anything that changes what screens show (My list, history, sync): they load again. */
+    var changes by mutableIntStateOf(0)
+        private set
+
+    fun changed() {
+        changes++
+    }
+
+    var textSize by mutableStateOf(TextSize.MEDIUM)
+
+    var toast by mutableStateOf<String?>(null)
+        private set
+    private var toastJob: Job? = null
+
+    var tileMenu by mutableStateOf<TileMenu?>(null)
+    var channelMenu by mutableStateOf<ChannelMenu?>(null)
+    var confirm by mutableStateOf<Confirm?>(null)
+    var profileOpen by mutableStateOf(false)
+
+    /** Wide Home is scrolled from its top: its top bar turns solid, as on the PC. */
+    var homeScrolled by mutableStateOf(false)
+
+    /** Live TV's category ("Favourites", "All" or a shelf). */
+    var liveCategory by mutableStateOf("Favourites")
+
+    /** Live TV › Matches: the competition filter ("All"). */
+    var matchesFilter by mutableStateOf("All")
+
+    /** Sign in's message after a failed first download (shown under the fields, as on the PC) */
+    var signInError by mutableStateOf("")
+
+    var searchQuery by mutableStateOf("")
+
+    /** Posters found on TVmaze or Wikipedia, by id (follows [Services.foundPosters], so tiles redraw when one arrives). */
+    var foundPosters by mutableStateOf<Map<Id, String>>(emptyMap())
+
+    /** The filters of each list, kept while moving around the app. */
+    val filters = mapOf(Lists.LIVE to FilterRowState(), Lists.MOVIES to FilterRowState(), Lists.SERIES to FilterRowState())
+
+    /** The player screen's model while it is open (the pictures and tests open its panels). */
+    var player: app.iptviewer.playback.PlayerModel? = null
+
+    /** The last pointer was a mouse (see LocalMouse). */
+    var mouse by mutableStateOf(false)
+
+    /**
+     * The title whose page Back just left: the list it was opened from puts the keys' focus
+     * back on its poster (the scroll place and the filters are kept anyway).
+     */
+    var returnTo by mutableStateOf<Id?>(null)
+
+    /** Full screen in a resizable window (F, Esc); null where the app cannot have it. */
+    var windowControl: WindowControl = WindowControl.None
+
+    /** The banner movie shown on Home, kept when coming back. */
+    var bannerPage by mutableIntStateOf(0)
+
+    private var lastBackAt = 0L
+
+    fun showToast(text: String) {
+        toastJob?.cancel()
+        toast = text
+        toastJob = scope.launch {
+            delay(1800)
+            toast = null
+        }
+    }
+
+    /** Reads the Text size setting (at the start, after a change or an import). */
+    suspend fun loadTextSize() {
+        val s = runCatching { brain.settings() }.getOrNull() ?: return
+        textSize = TextSize.of(s.firstOrNull { it.key == SettingKeys.TEXT_SIZE }?.value)
+    }
+
+    // ------------------------------------------------------------------ going places
+
+    fun open(tile: Tile) = nav.go(Route.Detail(tile.id))
+    fun openId(id: Id) = nav.go(Route.Detail(id))
+
+    fun play(request: PlayRequest) = nav.go(Route.Player(request))
+
+    fun playMovie(id: Id) = play(PlayRequest(PlayKind.MOVIE, id))
+    fun playEpisode(key: PosKey) = play(PlayRequest(PlayKind.EPISODE, key))
+    fun playChannel(id: Id, version: Int = 0, category: String? = null) = play(PlayRequest(PlayKind.LIVE, id, version, category))
+
+    /** A Continue watching tile plays from where it was left. */
+    fun playKey(key: PosKey) = if (key.contains(':')) playEpisode(key) else playMovie(key)
+
+    /** The poster to show for a title: the provider's, else one found (asked for here). */
+    fun picture(id: Id, poster: String): String {
+        if (poster.isNotEmpty()) return poster
+        val found = foundPosters[id]
+        if (found == null) services.wantPoster(id)
+        return found ?: ""
+    }
+
+    /** Back: closes what is open first, then the screen. */
+    fun back() {
+        (nav.current as? Route.Detail)?.let { if (confirm == null && tileMenu == null && channelMenu == null && !profileOpen) returnTo = it.id }
+        when {
+            confirm != null -> confirm = null
+            tileMenu != null -> tileMenu = null
+            channelMenu != null -> channelMenu = null
+            profileOpen -> profileOpen = false
+            else -> when (nav.back()) {
+                BackResult.MOVED -> Unit
+                BackResult.EXIT -> exit()
+                BackResult.EXIT_ASK -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackAt < 2000) exit() else showToast("Press Back again to exit")
+                    lastBackAt = now
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ actions on titles
+
+    fun toggleList(id: Id, on: Boolean) {
+        scope.launch {
+            runCatching { brain.setInMyList(id, on, nowSeconds()) }.onSuccess {
+                showToast(if (it) "Added to My list" else "Removed from My list")
+                changed()
+            }
+        }
+    }
+
+    /** A tile's heart: on My list, or off it. */
+    fun heart(id: Id, listed: Boolean) = toggleList(id, !listed)
+
+    fun askRemoveContinue(key: PosKey, title: String) {
+        tileMenu = null
+        confirm = Confirm("Remove from Continue watching?", title, "Remove") {
+            confirm = null
+            scope.launch {
+                runCatching { brain.removeFromContinue(key) }
+                showToast("Removed from Continue watching")
+                changed()
+            }
+        }
+    }
+
+    fun askRemoveRecentChannel(id: Id, name: String) {
+        tileMenu = null
+        confirm = Confirm("Remove from Continue watching live TV?", name, "Remove") {
+            confirm = null
+            scope.launch {
+                runCatching { brain.removeRecentChannel(id) }
+                showToast("Removed from Continue watching live TV")
+                changed()
+            }
+        }
+    }
+
+    fun toggleFavourite(id: Id, on: Boolean) {
+        scope.launch {
+            runCatching { brain.setFavourite(id, on, nowSeconds()) }.onSuccess {
+                showToast(if (it) "Added to favourites" else "Removed from favourites")
+                changed()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the profile menu
+
+    fun profileItems(): List<Pair<String, () -> Unit>> = listOf(
+        "My list" to { profileOpen = false; nav.go(Route.MyList) },
+        "Settings" to { profileOpen = false; nav.go(Route.Settings) },
+        "Switch provider" to { profileOpen = false; nav.reset(Route.Providers) },
+        "Sign out" to {
+            profileOpen = false
+            scope.launch {
+                services.signOut()
+                showToast("Signed out")
+                nav.reset(Route.Providers)
+            }
+        },
+    )
+
+    fun kindOf(id: Id): TitleKind = if (id.startsWith("s") && !id.startsWith("st")) TitleKind.SERIES else TitleKind.MOVIE
+
+    // ------------------------------------------------------------------ saving across process death
+
+    fun save(): Bundle = Bundle().apply {
+        putStringArrayList("nav", nav.save())
+        putString("live", liveCategory)
+        putString("q", searchQuery)
+    }
+
+    fun restore(b: Bundle?) {
+        if (b == null) return
+        b.getString("live")?.let { liveCategory = it }
+        b.getString("q")?.let { searchQuery = it }
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "iptviewer-samsung",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IPTViewer for Samsung TVs (2020 and newer, Tizen 5.5+). Built into dist/, packaged as a .wgt.",
+  "type": "module",
+  "scripts": {
+    "build": "node build/check-2020.mjs && node build/build.mjs",
+    "check2020": "node build/check-2020.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "pc-check": "node build/pc-check.mjs",
+    "package": "npm run build && node build/package.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

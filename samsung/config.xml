@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- IPTViewer for Samsung TVs, 2020 and newer (Tizen 5.5+). Full screen, no browser bars.
+     Installed through the TV's developer mode; no store. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://iptviewer.local/tv" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="IPTViewer1.IPTViewer" package="IPTViewer1" required_version="5.5"/>
+  <tizen:profile name="tv-samsung"/>
+  <name>IPTViewer</name>
+  <icon src="icon.png"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+
+  <!-- The provider's lists and streams, and the poster lookups (TVmaze, Wikipedia). -->
+  <access origin="*" subdomains="true"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <!-- The remote's media, channel and number keys. -->
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <!-- Export / Import settings: IPTViewer-settings.json on a USB stick. Samsung's guides ask for
+       filesystem.read and .write; its Filesystem API page also names externalstorage and
+       mediastorage. All four are listed until the TV shows which are needed. -->
+  <tizen:privilege name="http://tizen.org/privilege/filesystem.read"/>
+  <tizen:privilege name="http://tizen.org/privilege/filesystem.write"/>
+  <tizen:privilege name="http://tizen.org/privilege/externalstorage"/>
+  <tizen:privilege name="http://tizen.org/privilege/mediastorage"/>
+
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable"
+                 encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

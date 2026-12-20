@@ -1,0 +1,220 @@
+// Movies, Series and My list. Movies and Series have the filter row: OK on a filter opens its
+// values in a second row that slides in under it (220 ms); choosing a value filters the grid.
+// The grid is the full list with no cap; only the rows near the view exist in the page, and
+// the titles arrive from the brain a page at a time.
+
+import { h, txt, empty } from '../components/dom.ts';
+import { Layer, bind, engine } from '../focus/engine.ts';
+import type { Dir } from '../focus/engine.ts';
+import { FreeZone, Grid } from '../focus/zones.ts';
+import { designWidth } from '../fit.ts';
+import { posterTile, placeholderTile, POSTER_W, POSTER_H, TILE_GAP } from '../components/tiles.ts';
+import { bindPoster } from '../components/tileactions.ts';
+import { brain } from '../services.ts';
+import type { Choice, Filter, PosterItem, TitleKind } from '../services.ts';
+import { app } from '../app.ts';
+import type { Screen } from '../app.ts';
+
+const PAGE = 48;
+
+/** A sideways row of tabs that slides to keep the focused one in view. */
+function tabRow(vp: HTMLElement, track: HTMLElement, opts: { onFocus?: (el: HTMLElement) => void; onMove?: (dir: Dir, el: HTMLElement) => boolean }) {
+  let x = 0;
+  return new FreeZone(vp, {
+    onMove: opts.onMove,
+    onFocus: el => {
+      const w = vp.clientWidth, l = el.offsetLeft, r = l + el.offsetWidth;
+      if (l - x < 0) x = Math.max(0, l - 40);
+      else if (r - x > w) x = r - w + 40;
+      track.style.transform = `translateX(${-x}px)`;
+      if (opts.onFocus) opts.onFocus(el);
+    },
+  });
+}
+
+export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
+  const name = kind === 'movie' ? 'movies' : kind === 'series' ? 'series' : 'mylist';
+  const layer = new Layer(name);
+  const count = h('small');
+  const heading = h('h1', null, [kind === 'movie' ? 'Movies' : kind === 'series' ? 'Series' : 'My list', count]);
+  const tabsTrack = h('div.track'), tabsVp = h('div.ftabs', null, tabsTrack);
+  const valsTrack = h('div.track'), valsVp = h('div.fvalues', null, valsTrack);
+  const gridTrack = h('div.track'), gridVp = h('div.gridvp', null, gridTrack);
+  const note = h('div.empty', { hidden: true });
+  const lib = h('div.library', null, [heading, kind === 'mylist' ? null : tabsVp, kind === 'mylist' ? null : valsVp, note, gridVp]);
+  const el = h('div.screen', { id: name }, lib);
+
+  let filters: Filter[] = [];
+  const choice: Choice = {};
+  let open: Filter | null = null;
+  let total = 0;
+  const cache: { [i: number]: PosterItem } = {};
+  const asked: { [p: number]: boolean } = {};
+  let gen = 0;
+  let mylist: PosterItem[] = [];
+
+  const grid = new Grid(gridVp, gridTrack, {
+    // 7 posters on a 16:9 screen, more on a wider one (the grid spans the stage less 80 each side)
+    cols: Math.max(7, Math.floor((designWidth(app.stage) - 160 + TILE_GAP) / (POSTER_W + TILE_GAP))), cellW: POSTER_W, cellH: POSTER_H, gapX: TILE_GAP, gapY: TILE_GAP, margin: 20,
+    onFocus: i => ahead(i),
+    render: i => {
+      const it = kind === 'mylist' ? mylist[i] : cache[i];
+      if (it) return bindPoster(posterTile(it), it);
+      ask(Math.floor(i / PAGE));
+      return placeholderTile();
+    },
+  });
+
+  // fetch ahead of the focus: its page and the next one (the one before when going up), so
+  // moving never waits for the brain
+  let lastFocus = 0;
+  function ahead(i: number) {
+    const p = Math.floor(i / PAGE);
+    ask(p);
+    if ((p + 1) * PAGE < total) ask(p + 1);
+    if (i < lastFocus && p > 0) ask(p - 1);
+    lastFocus = i;
+  }
+
+  function ask(p: number) {
+    if (asked[p] || kind === 'mylist') return;
+    asked[p] = true;
+    const g = gen;
+    brain().page(kind as TitleKind, choice, p * PAGE, PAGE).then(pg => {
+      if (g !== gen) return;
+      pg.items.forEach((it, j) => cache[pg.offset + j] = it);
+      grid.redraw(pg.offset, pg.offset + pg.items.length - 1);
+    });
+  }
+
+  function sizeGrid() {
+    const top = gridVp.offsetTop;
+    gridVp.style.height = (1080 - 96 - 16 - top) + 'px';
+  }
+
+  async function reload(keep = -1) {
+    gen++;
+    Object.keys(cache).forEach(k => delete cache[Number(k)]);
+    Object.keys(asked).forEach(k => delete asked[Number(k)]);
+    if (kind === 'mylist') {
+      mylist = await brain().myList();
+      total = mylist.length;
+      count.textContent = total + (total === 1 ? ' title' : ' titles');
+      note.hidden = total > 0;
+      note.textContent = 'Nothing here yet. Press “Add to my list” on any movie or series.';
+    } else {
+      const g = gen;
+      const first = await brain().page(kind, choice, 0, PAGE);
+      if (g !== gen) return;
+      asked[0] = true;
+      first.items.forEach((it, j) => cache[j] = it);
+      total = first.total;
+      count.textContent = `${total} of ${allTotal || total}`;
+      note.hidden = total > 0;
+      note.textContent = 'Nothing matches these filters.';
+    }
+    sizeGrid();
+    grid.setCount(total, keep);
+  }
+  let allTotal = 0;
+
+  // ------------------------------------------------------------ filters
+  const tabsZone = tabRow(tabsVp, tabsTrack, {});
+  const valsZone = tabRow(valsVp, valsTrack, {});
+  valsZone.off = () => !open;
+  tabsZone.links = { down: () => (open ? valsZone : grid), up: () => app.topZone };
+  valsZone.links = { up: tabsZone, down: grid };
+  grid.links = { up: () => (kind === 'mylist' ? app.topZone : open ? valsZone : tabsZone), left: null, right: null };
+  if (kind !== 'mylist') { layer.add(tabsZone); layer.add(valsZone); }
+  layer.add(grid);
+
+  function drawTabs() {
+    empty(tabsTrack);
+    for (const f of filters) {
+      const on = !!choice[f.key];
+      const label = on ? (f.values.find(v => v.id === choice[f.key]) || { name: choice[f.key] }).name : f.name;
+      const b = h('button.tab.f' + (on ? '.on' : '') + (open === f ? '.open' : ''), { tabindex: -1, 'data-key': f.key }, label);
+      bind(b, { ok: () => toggleValues(f) });
+      tabsTrack.appendChild(b);
+    }
+  }
+
+  function toggleValues(f: Filter) {
+    if (open === f) { closeValues(); return; }
+    open = f;
+    drawTabs();
+    empty(valsTrack);
+    const cur = choice[f.key] || '';
+    const all = h('button.tab.f' + (!cur ? '.on' : ''), { tabindex: -1 }, 'All');
+    bind(all, { ok: () => pick(f, '') });
+    valsTrack.appendChild(all);
+    for (const v of f.values) {
+      const b = h('button.tab.f' + (v.id === cur ? '.on' : ''), { tabindex: -1 }, [txt('span', v.name), h('small', null, String(v.count))]);
+      bind(b, { ok: () => pick(f, v.id) });
+      valsTrack.appendChild(b);
+    }
+    valsTrack.style.transform = '';
+    valsVp.classList.remove('open');
+    void valsVp.offsetWidth;
+    valsVp.classList.add('open');
+    window.setTimeout(sizeGrid, 230);
+    const onEl = valsTrack.querySelector('.tab.on') as HTMLElement;
+    valsZone.last = null;
+    engine.focus(layer, valsZone, null, null);
+    if (onEl) valsZone.focusOn(onEl);
+  }
+
+  function closeValues() {
+    if (!open) return;
+    const k = open.key;
+    open = null;
+    valsVp.classList.remove('open');
+    drawTabs();
+    window.setTimeout(sizeGrid, 230);
+    const t = tabsTrack.querySelector(`[data-key="${k}"]`) as HTMLElement;
+    engine.focus(layer, tabsZone, null, null);
+    if (t) tabsZone.focusOn(t);
+  }
+
+  async function pick(f: Filter, v: string) {
+    if (v) choice[f.key] = v; else delete choice[f.key];
+    Array.prototype.forEach.call(valsTrack.children, (b: HTMLElement, i: number) => b.classList.toggle('on', i === 0 ? !v : f.values[i - 1].id === v));
+    drawTabs();
+    await reload(-1);
+  }
+
+  layer.onBack = () => {
+    if (open && (layer.active === valsZone)) { closeValues(); return true; }
+    return false;
+  };
+
+  app.onChange(() => {
+    if (kind === 'mylist') { reload(grid.index); return; }
+    // the heart on the tiles: draw the cells seen again with the new mark
+    Object.keys(cache).forEach(k => delete cache[Number(k)]);
+    Object.keys(asked).forEach(k => delete asked[Number(k)]);
+    grid.redraw();
+  });
+
+  let loaded = false;
+  return {
+    name, el, layer, nav: kind === 'mylist' ? undefined : name,
+    async show(_a: any, back: boolean) {
+      app.solidTop(false);
+      if (!loaded || kind === 'mylist' && !back) {
+        loaded = true;
+        if (kind !== 'mylist') {
+          filters = await brain().filters(kind);
+          const all = await brain().page(kind, {}, 0, 1);
+          allTotal = all.total;
+          drawTabs();
+        }
+        await reload(-1);
+        layer.active = null;
+        if (!engine.focus(layer, total ? grid : kind === 'mylist' ? app.topZone : tabsZone, null, null)) engine.restore(layer);
+        return;
+      }
+      engine.restore(layer);
+    },
+  };
+}

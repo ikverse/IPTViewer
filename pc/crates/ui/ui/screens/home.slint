@@ -1,0 +1,173 @@
+// Home (R.home): hero banner (turning through the newest movies), then rows. The whole page scrolls (`.scroll.home`, margin 150)
+// under the top bar.
+import { T, Nav } from "../theme.slint";
+import { VZone, HZone, Art, IconKind, Chevron, MouseBack } from "../components/base.slint";
+import { Cta, Kicker, Meta } from "../components/controls.slint";
+import { PosterTile, WideTile } from "../components/tiles.slint";
+import { RowVM } from "../models.slint";
+import { Vm } from "../state.slint";
+
+// `.row`: padding 36px 80px 0; h2 26/30 800, 22px under it; grid gap 24px.
+export component HomeRow inherits VerticalLayout {
+    in property <RowVM> vm;
+    in property <string> zone;
+    // the row's own sideways scrolling ("home/r0", "home/r1", ...)
+    in property <string> zid;
+    padding-left: 80px;
+    padding-right: 80px;
+    padding-top: 36px;
+    spacing: 0px;
+    // tiles keep their 1920-wide size; a wider or narrower stage shows more or fewer of them
+    // at once, and the row scrolls sideways to the rest (version 3). It ends at the right
+    // edge of its last whole column.
+    property <int> cols: root.vm.kind == 0 ? 8 : 5;
+    property <length> colw: (1920px - 160px - (root.cols - 1) * 24px) / root.cols;
+    Text {
+        text: root.vm.title;
+        font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+        font-size: 26px * T.ts;
+        font-weight: 800;
+        height: 30px * T.ts;
+        vertical-alignment: center;
+        color: T.text;
+    }
+    Rectangle { height: 22px; }
+    property <length> span: root.vm.kind == 0 ? Nav.poster-span : Nav.wide-span;
+    // the row clips sideways, so it reaches 24px past the tiles on every side: room for the
+    // focused tile's growth and ring
+    Rectangle {
+        height: row.content-height - 48px;
+        row := HZone {
+            zid: root.zid;
+            x: -24px;
+            y: -24px;
+            width: root.span + 48px;
+            height: parent.height + 48px;
+            gap: 24px;
+            pad-left: 24px;
+            pad-right: 24px;
+            pad-top: 24px;
+            pad-bottom: 24px;
+            chev-y: 24px + (root.vm.kind == 0 ? root.colw * 3 / 2 : 180px) / 2;
+            for p in root.vm.posters: PosterTile { width: root.colw; vm: p; fid: p.fid; zone: root.zone; hzone: root.zid; }
+            for w in root.vm.wides: WideTile { width: root.colw; vm: w; fid: w.fid; zone: root.zone; hzone: root.zid; }
+        }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    VZone {
+        zid: "home/main";
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        pad-bottom: 80px;
+        // `.hero`: 548px high; its art (`.heroart`) runs 680px down, under the first row
+        Rectangle {
+            height: 548px;
+            // the banner's children sit inside this area, so it sees the mouse over them too
+            hta := TouchArea {
+                width: Nav.stage-w;
+                height: 548px;
+                pointer-event(e) => { if MouseBack.take(e) { return; } }
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: Nav.stage-w;
+                    height: 680px;
+                    clip: true;
+                    background: Vm.hero.color;
+                    // `.heroart img`: right 200px, top 116px, height 410px, radius 10px
+                    if Vm.hero.has-poster: Rectangle {
+                        x: Nav.stage-w - 200px - self.width;
+                        y: 116px;
+                        height: 410px;
+                        width: 410px * 2 / 3;
+                        border-radius: 10px;
+                        clip: true;
+                        Image { width: parent.width; height: parent.height; source: Vm.hero.poster; image-fit: cover; }
+                    }
+                    // `.side`: left 1100px, ground 0.88 fading to clear
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: 1100px;
+                        height: parent.height;
+                        background: @linear-gradient(90deg, rgba(11, 11, 15, 0.88) 0%, rgba(11, 11, 15, 0) 100%);
+                    }
+                    // `.fade`: bottom 260px, clear to ground
+                    Rectangle {
+                        x: 0;
+                        y: parent.height - 260px;
+                        width: parent.width;
+                        height: 260px;
+                        background: @linear-gradient(180deg, rgba(11, 11, 15, 0) 0%, #0B0B0F 100%);
+                    }
+                }
+                // `.herotext`: left 80px, top 136px, 920px wide, column gap 16px
+                VerticalLayout {
+                    x: 80px;
+                    y: 136px;
+                    width: 920px;
+                    height: self.preferred-height;
+                    spacing: 16px;
+                    alignment: start;
+                    Kicker { text: Vm.hero.kicker; }
+                    Text {
+                        text: Vm.hero.title;
+                        font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font;
+                        // 64px (the mockup has 88): long names fit (2026-12-14)
+                        font-size: 64px * T.ts;
+                        font-weight: 800;
+                        height: 72px * T.ts;
+                        vertical-alignment: center;
+                        color: T.text;
+                        overflow: elide;
+                    }
+                    Meta { text: Vm.hero.meta; }
+                    // `.actions`: margin-top 12px, gap 16px
+                    HorizontalLayout {
+                        padding-top: 12px;
+                        spacing: 16px;
+                        alignment: start;
+                        Cta { fid: Vm.hero.play-fid; zone: "home/main"; label: "Play"; primary: true; icon: IconKind.play; }
+                        Cta { fid: Vm.hero.info-fid; zone: "home/main"; label: "More info"; }
+                        Cta { fid: Vm.hero.list-fid; zone: "home/main"; label: Vm.hero.list-label; }
+                    }
+                    // which of the banner's movies is shown; a click shows that one
+                    if Vm.hero.count > 1: HorizontalLayout {
+                        padding-top: 12px;
+                        spacing: 10px;
+                        alignment: start;
+                        for i in Vm.hero.count: Rectangle {
+                            width: i == Vm.hero.index ? 28px : 10px;
+                            height: 10px;
+                            border-radius: 5px;
+                            background: i == Vm.hero.index ? T.coral : rgba(244, 242, 238, dta.has-hover ? 0.7 : 0.35);
+                            animate width { duration: 200ms; }
+                            dta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Nav.page("home/hero-dot", i); }
+                                pointer-event(e) => { if MouseBack.take(e) { return; } }
+                            }
+                        }
+                    }
+                }
+                // with the mouse over the banner, round arrows at its sides show the movie
+                // before or after (the keys: Left on Play, Right on Add to my list)
+                if hta.has-hover && Vm.hero.count > 1: Chevron {
+                    x: 12px;
+                    y: 300px - self.height / 2;
+                    right: false;
+                    clicked => { Nav.page("home/hero", -1); }
+                }
+                if hta.has-hover && Vm.hero.count > 1: Chevron {
+                    x: Nav.stage-w - 12px - self.width;
+                    y: 300px - self.height / 2;
+                    right: true;
+                    clicked => { Nav.page("home/hero", 1); }
+                }
+            }
+        }
+        for r[i] in Vm.rows: HomeRow { vm: r; zone: "home/main"; zid: "home/r" + i; }
+    }
+}

@@ -1,0 +1,119 @@
+// Detail (R.detail): colour backdrop, information on the left, episodes or "More ..." on the right.
+import { T, Nav } from "../theme.slint";
+import { VZone, IconKind } from "../components/base.slint";
+import { Cta, Tab, Kicker, Meta, PBtn } from "../components/controls.slint";
+import { EpisodeRow, PosterTile } from "../components/tiles.slint";
+import { Vm } from "../state.slint";
+
+export component DetailScreen inherits Rectangle {
+    // the right column (episodes or "More ..."): 860 wide at x 980 from a 1920 stage up;
+    // on a narrower stage it keeps 80 from the right edge and the information column narrows
+    property <length> rw: min(860px, Nav.stage-w - 160px - 600px - 60px);
+    property <length> rx: min(980px, Nav.stage-w - 80px - root.rw);
+    // `.dart`: the title's colour, a light circle top right, the dark gradient from the left
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: Nav.stage-w;
+        height: Nav.stage-h;
+        background: Vm.detail.color;
+        clip: true;
+        Rectangle {
+            x: Nav.stage-w + 200px - 1100px;
+            y: -300px;
+            width: 1100px;
+            height: 1100px;
+            border-radius: 550px;
+            background: rgba(255, 255, 255, 0.07);
+        }
+        Rectangle {
+            width: Nav.stage-w;
+            height: Nav.stage-h;
+            background: @linear-gradient(90deg, rgba(11, 11, 15, 0.94) 30%, rgba(11, 11, 15, 0.6) 100%);
+        }
+    }
+    // Back (PC addition, 2026-12-18): top left, above the poster, as the player's Back. It
+    // returns where the page was opened from, as Esc and Backspace do
+    HorizontalLayout {
+        x: 80px;
+        y: 112px;
+        width: self.preferred-width;
+        height: 48px;
+        PBtn { fid: "detail/back"; label: "Back"; icon: IconKind.back; slim: true; }
+    }
+    // `.dinfo`: left 80, 800 wide, column gap 16; top 112 in the mockup, moved down under Back
+    VerticalLayout {
+        x: 80px;
+        y: 112px + 48px + 24px;
+        width: min(800px, root.rx - 80px - 60px);
+        height: self.preferred-height;
+        spacing: 16px;
+        alignment: start;
+        if Vm.detail.has-poster: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 184px;
+                height: 276px;
+                border-radius: 10px;
+                clip: true;
+                Image { width: parent.width; height: parent.height; source: Vm.detail.poster; image-fit: cover; }
+            }
+        }
+        Kicker { text: Vm.detail.kicker; }
+        Text { text: Vm.detail.title; font-family: Nav.is-arabic(self.text) ? "Noto Sans Arabic" : T.font; font-size: 72px * T.ts; font-weight: 800; height: 80px * T.ts; vertical-alignment: center; color: T.text; overflow: elide; }
+        Meta { text: Vm.detail.meta; }
+        if Vm.detail.tagline != "": Meta { text: Vm.detail.tagline; color: T.muted; }
+        HorizontalLayout {
+            padding-top: 12px;
+            spacing: 16px;
+            alignment: start;
+            Cta { fid: Vm.detail.primary-fid; label: Vm.detail.primary-label; primary: true; icon: IconKind.play; }
+            Cta { fid: Vm.detail.list-fid; label: Vm.detail.list-label; }
+        }
+        Text { text: Vm.detail.from-cats; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; overflow: elide; color: T.dim; }
+        Text { text: Vm.detail.from-listed; font-size: 20px * T.ts; height: 27px * T.ts; vertical-alignment: center; overflow: elide; color: T.dim; }
+    }
+    // series: `.episodes` left 980, right 80, top 130 — season tabs, then `.eplist`
+    if Vm.detail.is-series: HorizontalLayout {
+        x: root.rx;
+        y: 130px;
+        width: root.rw;
+        height: 56px;
+        spacing: 8px;
+        alignment: start;
+        for t in Vm.detail-seasons: VerticalLayout {
+            alignment: center;
+            Tab { fid: t.fid; label: t.label; on: t.on; }
+        }
+    }
+    // `.eplist`: 860 high, padding 12, margin 0 -12, data-m 90; rows 97px with 4px under each
+    if Vm.detail.is-series: VZone {
+        zid: "detail/eps";
+        x: root.rx - 12px;
+        y: 130px + 56px;
+        width: root.rw + 24px;
+        height: Nav.stage-h - 220px;
+        margin: 90px;
+        pad-top: 12px;
+        pad-bottom: 60px;
+        pad-left: 12px;
+        pad-right: 12px;
+        gap: 4px;
+        for e in Vm.detail-episodes: EpisodeRow { vm: e; fid: e.fid; zone: "detail/eps"; }
+    }
+    // movie: `.more` left 980, right 80, top 170; h2 then 4 posters (gap 24)
+    if !Vm.detail.is-series && Vm.detail-more.length > 0: VerticalLayout {
+        x: root.rx;
+        y: 170px;
+        width: root.rw;
+        height: self.preferred-height;
+        alignment: start;
+        Text { text: Vm.detail.more-title; font-size: 26px * T.ts; font-weight: 800; height: 30px * T.ts; vertical-alignment: center; color: T.text; }
+        Rectangle { height: 22px; }
+        HorizontalLayout {
+            spacing: 24px;
+            alignment: start;
+            for p in Vm.detail-more: PosterTile { width: (root.rw - 3 * 24px) / 4; vm: p; fid: p.fid; }
+        }
+    }
+}

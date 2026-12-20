@@ -1,0 +1,27 @@
+module.exports = async ({ open, key, type, ev, shot, click }) => {
+  const ov = async n => { const v = await ev('document.querySelector("#pscreen").scrollWidth - document.querySelector("#pscreen").clientWidth'); if (v) console.log('H-OVERFLOW', n, v); };
+  const q = async s => ev(`(()=>{const el=document.querySelector("#pq");el.value=${JSON.stringify(s)};el.dispatchEvent(new Event("input",{bubbles:true}))})()`);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  await open('phone.html', 412, 915); await wait(2500);
+  console.log('nav:', await ev('[...document.querySelectorAll("#pnav button")].map(b=>b.textContent.trim()).join(",")'));
+  await shot('p-01-home'); await ov('home');
+  await ev('document.querySelector("#pscreen").scrollTop=620'); await wait(1200); await shot('p-02-home-scrolled');
+  await click('#pnav [data-act="go:live"]'); await shot('p-03-live'); await ov('live');
+  await click('[data-act="lcat:All"]'); await click('[data-act="fopen:live:Country"]'); await shot('p-04-country-sheet');
+  await click('[data-act="fset:live:Country:Egypt"]'); await shot('p-05-live-egypt');
+  await click('[data-act="fclear:live"]'); await click('[data-act="lcat:Favourites"]'); await click('.list [data-act^="play:"]'); await shot('p-06-player-live');
+  await click('[data-act="pl:tracks"]'); await shot('p-07-versions-sheet'); await click('.scrim');
+  await click('[data-act="pl:guide"]'); await shot('p-08-guide-from-player'); await ov('guide');
+  await click('[data-act="back"]'); await shot('p-09-back-from-guide');
+  await click('#pnav [data-act="go:movies"]'); await wait(1500); await shot('p-10-movies'); await ov('movies');
+  await click('[data-act="fopen:movies:Actor"]'); await shot('p-11-actor-sheet');
+  await click('[data-act="fset:movies:Actor:Tom Cruise"]'); await wait(1000); await shot('p-12-movies-actor');
+  await click('.pgrid [data-act^="detail:"]'); await wait(600); await shot('p-13-movie-detail'); await ov('detail');
+  await click('[data-act^="play:"]'); await shot('p-14-movie-player'); await click('[data-act="back"]'); await click('[data-act="back"]');
+  await click('#pnav [data-act="go:series"]'); await click('[data-act="fopen:series:Collection"]'); await click('[data-act="fset:series:Collection:Ramadan 2026"]'); await wait(1200); await shot('p-15-series-ramadan'); await ov('series');
+  await click('.pgrid [data-act^="detail:"]'); await wait(600); await shot('p-16-series-detail'); await ov('sdetail');
+  await click('.ep'); await shot('p-17-episode-player'); await click('[data-act="back"]'); await click('[data-act="back"]');
+  await click('#pnav [data-act="go:home"]'); await click('[data-act="go:search"]'); await shot('p-18-search-empty');
+  await type('bein 1'); await shot('p-19-search-bein');
+  await q('ramadan 2026 egypt'); await shot('p-20-search-tags'); await ov('search');
+};

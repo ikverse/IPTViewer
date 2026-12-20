@@ -1,0 +1,202 @@
+// Everything the screens show, filled by Rust (src/controller.rs on sample data now,
+// the app part later). One global so every screen reads its own part directly.
+import { PosterVM, PosterRowVM, WideVM, RowVM, HeroVM, TabVM, CatVM, ChanRowVM, PreviewVM, EpisodeVM, DetailVM, KeyVM, KeyRowVM, ResVM, PBtnVM, KeyHelpVM, PlayerVM, SRowVM, SyncRowVM, ProviderVM, MRowVM } from "models.slint";
+
+export global Vm {
+    // which screen: home, live, movies, series, mylist, detail, search, settings, login, sync, expired,
+    // providers
+    in property <string> screen: "home";
+    in property <string> nav-on;                 // top bar button with the coral underline
+    in property <bool> top-solid;                // `.scrolled #topbar`
+    in property <string> clock: "Sat 12 Dec · 21:04";
+    in property <string> profile-letter: "A";
+    // the top bar's refresh button (not in the mockup): 0 resting, 1 refreshing, 2 done,
+    // 3 failed (2 and 3 go back to 0 after a moment)
+    in property <int> refresh-state;
+    in property <bool> offline;                  // `#offbar`
+    in property <string> offline-text: "No internet · showing the catalogue saved today at 20:58. Playback needs a connection.";
+    in property <string> toast;
+    in property <bool> toast-show;
+    in property <bool> menu-open;                // `#pmenu`
+    in property <[ResVM]> menu-items;
+    // "Remove from Continue watching?" (PC addition): the title's name
+    in property <bool> forget-show;
+    in property <string> forget-title;
+    // the dialog's question: Continue watching, or Continue watching live TV (not in the mockup)
+    in property <string> forget-question: "Remove from Continue watching?";
+
+    // home
+    in property <HeroVM> hero;
+    in property <[RowVM]> rows;
+
+    // live tv
+    in property <[CatVM]> live-cats;
+    in property <[ChanRowVM]> live-rows;
+    in property <string> live-empty;
+    in property <PreviewVM> preview;
+    in property <bool> fpanel-show;              // Live TV filter side panel
+    in property <string> fpanel-title;
+    in property <[ResVM]> fpanel-items;
+    // Live TV › Matches (PC addition, 2026-12-18): the card grid in place of the channel list
+    // and preview, its competition filters, "Schedule from 16:10", and a message (loading,
+    // failed with Try again, or nothing to show)
+    in property <bool> live-matches;
+    in property <[TabVM]> m-filters;
+    in property <[MRowVM]> m-rows;
+    in property <string> m-stale;
+    in property <string> m-message;
+    in property <string> m-retry-fid;
+
+    // movies, series, my list
+    in property <string> lib-title;
+    in property <string> lib-small;
+    in property <[TabVM]> lib-filters;
+    in property <[TabVM]> lib-values;
+    in property <bool> lib-values-show;
+    in property <int> lib-values-anim;           // bumped when the value row slides open
+    in property <[PosterRowVM]> lib-rows;
+    // Movies/Series build only the grid rows near the view: the room the others take
+    in property <length> lib-pad-top;
+    in property <length> lib-pad-bottom;
+    in property <string> lib-empty;
+
+    // detail
+    in property <DetailVM> detail;
+    in property <[TabVM]> detail-seasons;
+    in property <[EpisodeVM]> detail-episodes;
+    in property <[PosterVM]> detail-more;
+
+    // search
+    in property <string> query;
+    in property <[KeyRowVM]> keys;
+    in property <[KeyVM]> keys-wide;
+    in property <[ResVM]> results;
+
+    // player
+    in property <PlayerVM> player;
+    // set by the app when libmpv draws the video under the window (FemtoVG underlay): the
+    // player then leaves the video area transparent and hides the screens behind it
+    in property <bool> video-underlay;
+    in property <[PBtnVM]> player-buttons;
+    in property <string> player-back-fid;
+    // the Settings button at the right end of the controls ("" while it is not drawn)
+    in property <string> player-settings-fid;
+    in property <string> panel-title;
+    in property <[ResVM]> panel-items;
+    in property <[KeyHelpVM]> panel-keys;
+    in property <string> panel-close-fid;
+    in property <[PBtnVM]> error-buttons;
+
+    // settings
+    in property <[SRowVM]> settings-rows;
+    in property <[KeyHelpVM]> settings-keys;
+
+    // the Providers screen (PC addition)
+    in property <[ProviderVM]> provider-rows;
+    // Sign in can go back to the Providers screen (there is at least one provider)
+    in property <bool> login-can-back;
+    // the first start (no provider, no IPTViewer account): Sign in offers the account
+    in property <bool> login-account;
+
+    // the window has no Windows frame: the app draws its own buttons (PC addition)
+    in property <bool> frameless;
+    in property <bool> window-maximized;
+
+    // sign in, first sync, account expired
+    in property <string> login-error;
+    in property <bool> login-pass-shown;
+    // Providers › Edit: the same screen, "Edit provider" and Save; busy while the provider
+    // checks a changed login
+    in property <bool> login-edit;
+    in property <bool> login-busy;
+    in property <string> sync-note: "This happens once, then once a day in the background.";
+    in property <[SyncRowVM]> sync-rows;
+    in property <string> expired-meta;
+
+    // the IPTViewer account screen (not in the mockup): a line under the fields (an error,
+    // or what happened when `account-message-ok`), and busy while an answer is awaited
+    in property <string> account-message;
+    in property <bool> account-message-ok;
+    in property <bool> account-busy;
+}
+
+// What the screens hand to the app. The sample controller answers these itself; the app
+// part replaces the handlers with real ones (see STATUS.md for the list and meanings).
+export global Api {
+    // sign-in fields are read by the controller through these, never stored by the UI
+    in-out property <string> login-name;
+    in-out property <string> login-address;
+    in-out property <string> login-username;
+    in-out property <string> login-password;
+    // the IPTViewer account screen's fields (the password is emptied once handed over)
+    in-out property <string> account-email;
+    in-out property <string> account-password;
+    // keys arrive here first: text as Slint gives it (special keys are private-use chars)
+    callback key(/* text */ string, /* ctrl */ bool, /* alt */ bool, /* shift */ bool, /* meta */ bool) -> bool;
+    callback pointer-moved();
+    // the player: a click on the video (not on its bars or buttons), and a press on the top bar
+    // or the bottom panel (the keys then move between the controls)
+    callback video-clicked();
+    callback controls-pressed();
+    // the mouse let go of the player's time bar at this fraction (0..1) of its width
+    callback seek-fraction(/* fraction */ float);
+    // the mouse pressed or dragged on the player's volume bar at this fraction (0..1)
+    callback volume-fraction(/* fraction */ float);
+    // a press outside the open panel or menu (they close, as with Esc)
+    callback pressed-outside();
+    // the mouse's Back side button, pressed anywhere (PC addition, 2026-12-18): Back
+    callback mouse-back();
+    // a round button on an enlarged tile: heart (title id) or cross (position key)
+    callback tile-button(/* heart | cross */ string, /* arg */ string);
+    // a key pressed while typing in a sign-in field; true when it moved the focus
+    callback field-key(/* fid */ string, /* key */ string, /* cursor */ int, /* anchor */ int) -> bool;
+}
+
+// What happened, for the app part to act on. The sample controller (src/controller.rs)
+// already does everything the screens themselves need (navigation, focus, filters, the
+// player overlay on a clock); these tell the app what the viewer asked for.
+// Ids: "m3" movie, "s2" series, "st5" channel; episodes are "s2:1:4" (series:season:episode).
+export global Events {
+    callback open-title(/* id */ string);
+    callback play(/* id or episode id */ string, /* start seconds */ int);
+    callback filter-chosen(/* movies | series | live */ string, /* facet */ string, /* value, "" = All */ string);
+    callback filters-cleared(/* movies | series | live */ string);
+    callback search-text-changed(/* query */ string);
+    callback favourite-toggled(/* channel id */ string, /* now favourite */ bool);
+    callback list-toggled(/* title id */ string, /* now in My list */ bool);
+    callback sign-in-submitted(/* name */ string, /* address */ string, /* username */ string, /* password */ string);
+    // Providers screen: open one, add one (Sign in follows), remove one (asked twice)
+    callback provider-chosen(/* provider id */ string);
+    callback provider-add();
+    callback provider-removed(/* provider id */ string);
+    // Edit: the app answers with the saved name, address and username (`open_edit`; never
+    // the password), then gets the form back. An empty password keeps the saved one.
+    callback provider-edit(/* provider id */ string);
+    callback provider-edited(/* provider id */ string, /* name */ string, /* address */ string, /* username */ string, /* password */ string);
+    // the frameless window's own controls: minimize | maximize (toggles) | close
+    callback window-action(/* name */ string);
+    callback window-drag();
+    callback window-resize(/* n s e w ne nw se sw */ string);
+    callback sign-out();
+    callback refresh-catalogue();
+    callback setting-changed(/* autoskip | audio | subs | textsize | matches */ string, /* value */ string);
+    callback clear-history();
+    callback clear-marks();
+    callback export-settings();
+    callback import-settings();
+    // the second press on Import settings, after `import_ready`
+    callback import-confirmed();
+    // the IPTViewer account (not in the mockup): sign in or create (answered with
+    // `account_signed_in` or `account_failed`), the reset email (`account_note`), Sync now,
+    // and Sign out of sync (asked twice)
+    callback account-sign-in(/* email */ string, /* password */ string, /* create */ bool);
+    callback account-forgot(/* email */ string);
+    callback account-sync-now();
+    callback account-sign-out();
+    callback retry-stream(/* id */ string);
+    callback try-other-version(/* channel id */ string, /* version */ string);
+    // everything else the player does: toggle, seek(+/-s), seek-to(s), prev, next, channel(id),
+    // audio(v), subs(v), quality(v), restart, next-episode, mark-intro, mark-outro, clear-marks,
+    // skip, mute, volume(0-100), full-screen, close
+    callback player-action(/* name */ string, /* arg */ string);
+}

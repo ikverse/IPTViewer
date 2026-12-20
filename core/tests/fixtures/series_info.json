@@ -1,0 +1,58 @@
+{
+ "seasons": [
+  {
+   "season_number": "2",
+   "name": "Season 2",
+   "episode_count": "1"
+  },
+  {
+   "season_number": 1,
+   "name": "Season 1",
+   "episode_count": 2,
+   "cover": null
+  }
+ ],
+ "info": {
+  "name": "Pretend Saga",
+  "cover": "http://img.example.test/c2.jpg",
+  "plot": "A made-up story.",
+  "cast": null,
+  "genre": "Drama",
+  "releaseDate": "2024"
+ },
+ "episodes": {
+  "1": [
+   {
+    "id": "9002",
+    "episode_num": 2,
+    "title": "Pretend Saga S01E02",
+    "container_extension": "mp4",
+    "info": {
+     "duration": "00:44:10"
+    }
+   },
+   {
+    "id": 9001,
+    "episode_num": "1",
+    "title": "Pretend Saga S01E01",
+    "container_extension": null,
+    "season": 1,
+    "info": []
+   }
+  ],
+  "2": [
+   {
+    "id": "9003",
+    "episode_num": "1",
+    "title": "Pretend Saga S02E01",
+    "container_extension": "mkv",
+    "season": "2",
+    "info": {
+     "duration_secs": "2700",
+     "movie_image": "",
+     "plot": null
+    }
+   }
+  ]
+ }
+}

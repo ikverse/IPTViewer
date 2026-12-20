@@ -1,0 +1,132 @@
+// CSS `#topbar`: 96px, padding 0 80px, gap 8px, fades from the ground colour to clear
+// (solid once Home is scrolled). Wordmark, six nav buttons, clock, profile circle.
+import { T, Nav } from "../theme.slint";
+import { Focusable, Icon, IconKind, Ring } from "base.slint";
+import { NavButton } from "controls.slint";
+import { Vm } from "../state.slint";
+import { WinButtons, DragArea } from "window.slint";
+
+// `.logo`: 30px, 800, letter-spacing -0.02em; "IPT" bold, "V" coral, "iewer" light.
+export component Wordmark inherits HorizontalLayout {
+    in property <length> size: 30px;
+    in property <length> lh: 40.5px;
+    alignment: start;
+    spacing: 0px;
+    Text { text: "IPT"; font-size: root.size; font-weight: 800; letter-spacing: -0.02 * root.size; color: T.text; height: root.lh; vertical-alignment: center; }
+    Text { text: "V"; font-size: root.size; font-weight: 800; letter-spacing: -0.02 * root.size; color: T.coral; height: root.lh; vertical-alignment: center; }
+    Text { text: "iewer"; font-size: root.size; font-weight: 400; letter-spacing: -0.02 * root.size; color: T.text; height: root.lh; vertical-alignment: center; }
+}
+
+// `button.me`: 48px circle, focus = white with a 4px coral ring 4px out.
+component Me inherits Focusable {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: root.focused ? T.text : T.surface-2;
+    if root.focused: Ring { radius: 24px; tint: T.coral; tw: root.width; th: root.height; }
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: Vm.profile-letter;
+        font-size: 24px * T.ts;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.focused ? T.ground : T.text;
+    }
+}
+
+// The refresh icon turning (while the catalogue is refreshed): the same drawing as
+// IconKind.refresh, its points turned round the middle of the 24-unit box once a second.
+component Spinner inherits Rectangle {
+    in property <color> tint;
+    width: 24px;
+    height: 24px;
+    property <angle> a: Math.mod(animation-tick() / 1ms, 1000) * 0.36deg;
+    pure function px(x: float, y: float) -> float { return 12 + (x - 12) * cos(root.a) - (y - 12) * sin(root.a); }
+    pure function py(x: float, y: float) -> float { return 12 + (x - 12) * sin(root.a) + (y - 12) * cos(root.a); }
+    Path {
+        width: 24px;
+        height: 24px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        MoveTo { x: root.px(20, 11); y: root.py(20, 11); }
+        ArcTo { x: root.px(4.5, 9); y: root.py(4.5, 9); radius-x: 8.1; radius-y: 8.1; }
+        MoveTo { x: root.px(4, 5); y: root.py(4, 5); }
+        LineTo { x: root.px(4, 9); y: root.py(4, 9); }
+        LineTo { x: root.px(8, 9); y: root.py(8, 9); }
+        MoveTo { x: root.px(4, 13); y: root.py(4, 13); }
+        ArcTo { x: root.px(19.5, 15); y: root.py(19.5, 15); radius-x: 8.1; radius-y: 8.1; }
+        MoveTo { x: root.px(20, 19); y: root.py(20, 19); }
+        LineTo { x: root.px(20, 15); y: root.py(20, 15); }
+        LineTo { x: root.px(16, 15); y: root.py(16, 15); }
+    }
+}
+
+// The refresh button (not in the mockup): a circle like `button.me`, before it. It refreshes
+// the catalogue in the background: the arrows turn in coral meanwhile, then a tick (done) or
+// a warning sign (failed) shows for a moment (Vm.refresh-state).
+component Refresh inherits Focusable {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: root.focused ? T.text : T.surface-2;
+    property <int> st: Vm.refresh-state;
+    property <color> tint: root.focused ? T.ground : root.st == 1 ? T.coral : root.st == 2 ? T.ok : root.st == 3 ? T.coral-text : T.text;
+    if root.focused: Ring { radius: 24px; tint: T.coral; tw: root.width; th: root.height; }
+    if root.st != 1: Icon {
+        x: 12px;
+        y: 12px;
+        size: 24px;
+        kind: root.st == 2 ? IconKind.check : root.st == 3 ? IconKind.warn : IconKind.refresh;
+        tint: root.tint;
+    }
+    if root.st == 1: Spinner {
+        x: 12px;
+        y: 12px;
+        tint: root.tint;
+    }
+}
+
+export component TopBar inherits Rectangle {
+    height: 96px;
+    // Measured at 1920: the bar's parts with the window buttons need 1609 of the stage's
+    // width (1553 before the refresh button, 56 for it), so below a 1616-wide stage the clock
+    // is left out (the window buttons stay).
+    property <bool> clock-fits: !Vm.frameless || Nav.stage-w >= 1616px;
+    background: Vm.top-solid ? T.ground : @linear-gradient(180deg, rgba(11, 11, 15, 0.95) 0%, rgba(11, 11, 15, 0) 100%);
+    // the frameless window is dragged by the bar (behind its buttons)
+    if Vm.frameless: DragArea { }
+    HorizontalLayout {
+        padding-left: 80px;
+        padding-right: 80px;
+        spacing: 8px;
+        alignment: stretch;
+        VerticalLayout { alignment: center; horizontal-stretch: 0; Wordmark { } }
+        Rectangle { width: 40px - 8px; }        // `.logo` margin-right 40px (minus the 8px gap)
+        VerticalLayout { alignment: center; horizontal-stretch: 0; NavButton { fid: "top/go:search"; zone: "top"; label: "Search"; icon: IconKind.search; on: Vm.nav-on == "search"; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; NavButton { fid: "top/go:home"; zone: "top"; label: "Home"; on: Vm.nav-on == "home"; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; NavButton { fid: "top/go:live"; zone: "top"; label: "Live TV"; on: Vm.nav-on == "live"; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; NavButton { fid: "top/go:movies"; zone: "top"; label: "Movies"; on: Vm.nav-on == "movies"; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; NavButton { fid: "top/go:series"; zone: "top"; label: "Series"; on: Vm.nav-on == "series"; } }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            horizontal-stretch: 0;
+            text: root.clock-fits ? Vm.clock : "";
+            font-size: 24px * T.ts;
+            color: T.muted;
+            vertical-alignment: center;
+        }
+        Rectangle { width: root.clock-fits ? 24px - 8px : 0px; }        // `.clock` margin-right 24px
+        VerticalLayout { alignment: center; horizontal-stretch: 0; Refresh { fid: "top/refresh"; zone: "top"; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; Me { fid: "top/menu"; zone: "top"; } }
+        // the window's own buttons (mouse only), after the profile circle
+        if Vm.frameless: Rectangle { width: 24px - 8px; }
+        if Vm.frameless: VerticalLayout { alignment: center; horizontal-stretch: 0; WinButtons { } }
+    }
+}
