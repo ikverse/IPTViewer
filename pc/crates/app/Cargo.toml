@@ -26,8 +26,12 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 # Windows' media controls, for headphone and keyboard media buttons (the version already in
 # the build).
 windows = { version = "=0.62.2", features = ["Foundation", "Media", "Win32_Foundation", "Win32_System_WinRT"] }
+# Unpacks the libmpv-2.dll packed inside the exe (src/mpv_unpack.rs); the version already in the build.
+flate2 = "=1.1.11"
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_UI_Controls_Dialogs"] }
 
 [build-dependencies]
 # Puts brand/icon.ico inside iptviewer.exe (build.rs); uses Windows' own resource compiler.
 winresource = "=0.1.34"
+# Packs libmpv-2.dll into the exe (build.rs).
+flate2 = "=1.1.11"

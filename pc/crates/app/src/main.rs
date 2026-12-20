@@ -18,6 +18,9 @@ use iptviewer_app::secrets::WindowsSecrets;
 use iptviewer_player::{Player, PlayerConfig};
 use slint::ComponentHandle;
 
+/// libmpv-2.dll, compressed, packed in by build.rs (empty when the build had no DLL).
+static PACKED_MPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libmpv-2.dll.deflate"));
+
 thread_local! {
     static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
 }
@@ -45,6 +48,14 @@ fn run() -> Result<(), String> {
     let paths = Paths::default_location().map_err(|e| format!("data folder: {e}"))?;
     log::init_file(paths.log());
     log::line(&format!("IPTViewer {} starting", env!("CARGO_PKG_VERSION")));
+
+    // 0. the video player's DLL, unpacked from inside this exe the first time
+    let mpv_len = env!("IPTVIEWER_MPV_LEN").parse().unwrap_or(0);
+    match iptviewer_app::mpv_unpack::unpack_into(&paths.root, PACKED_MPV, env!("IPTVIEWER_MPV_KEY"), mpv_len) {
+        Ok(Some(dll)) => iptviewer_player::set_unpacked_dll(dll),
+        Ok(None) => {}
+        Err(e) => log::line(&format!("could not unpack libmpv: {e}")),
+    }
 
     // 1. the renderer the video underlay needs: winit + FemtoVG + OpenGL
     iptviewer_player::select_backend().map_err(|e| format!("renderer: {e}"))?;

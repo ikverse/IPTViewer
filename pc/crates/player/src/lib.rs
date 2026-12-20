@@ -29,5 +29,8 @@ pub use video::{attach_video, attach_video_with_hook, backend_selector, select_b
 /// Re-exported so hook users get the same `glow` version as this crate.
 pub use glow;
 
-/// Name of the DLL the app must ship next to its executable.
+/// Name of the DLL the app ships inside or next to its executable.
 pub const MPV_DLL_NAME: &str = ffi::DLL_NAME;
+
+/// Where the app unpacked the DLL it carries inside its exe; searched before the exe's folder.
+pub use ffi::set_unpacked_dll;

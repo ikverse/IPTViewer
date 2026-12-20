@@ -2480,6 +2480,7 @@ dependencies = [
 name = "iptviewer"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "image",
  "iptviewer-core",
  "iptviewer-player",

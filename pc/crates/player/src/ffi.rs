@@ -178,12 +178,21 @@ pub const DLL_NAME: &str = "libmpv-2.dll";
 /// Environment variable that may point at the DLL (a file) or the folder holding it.
 pub const DLL_ENV: &str = "MPV_DLL_PATH";
 
+/// The copy of the DLL the app unpacked from inside its own exe, when it carries one.
+static UNPACKED_DLL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Tells the player where the app unpacked its own copy of the DLL. Only the first call counts.
+pub fn set_unpacked_dll(path: PathBuf) {
+    let _ = UNPACKED_DLL.set(path);
+}
+
 /// Places searched for the DLL, in order:
 /// 1. `MPV_DLL_PATH` (a file, or a folder containing `libmpv-2.dll`);
-/// 2. the folder of the running executable (how the installed app ships it);
-/// 3. `third_party/mpv/` of this crate (development builds only);
-/// 4. the bare name, which lets Windows search its usual DLL path.
-pub fn dll_candidates(env_value: Option<&str>, exe_dir: Option<&Path>, crate_dir: Option<&Path>) -> Vec<PathBuf> {
+/// 2. the copy the app unpacked from inside its exe ([`set_unpacked_dll`]);
+/// 3. the folder of the running executable;
+/// 4. `third_party/mpv/` of this crate (development builds only);
+/// 5. the bare name, which lets Windows search its usual DLL path.
+pub fn dll_candidates(env_value: Option<&str>, unpacked: Option<&Path>, exe_dir: Option<&Path>, crate_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(v) = env_value.filter(|v| !v.trim().is_empty()) {
         let p = PathBuf::from(v.trim());
@@ -192,6 +201,9 @@ pub fn dll_candidates(env_value: Option<&str>, exe_dir: Option<&Path>, crate_dir
         } else {
             out.push(p.join(DLL_NAME));
         }
+    }
+    if let Some(p) = unpacked {
+        out.push(p.to_path_buf());
     }
     if let Some(d) = exe_dir {
         out.push(d.join(DLL_NAME));
@@ -211,7 +223,7 @@ impl MpvLib {
         // Only meaningful while developing: the path of this crate when it was compiled.
         let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let mut tried = Vec::new();
-        for cand in dll_candidates(env.as_deref(), exe_dir.as_deref(), Some(&crate_dir)) {
+        for cand in dll_candidates(env.as_deref(), UNPACKED_DLL.get().map(PathBuf::as_path), exe_dir.as_deref(), Some(&crate_dir)) {
             let is_bare = cand.components().count() == 1;
             if !is_bare && !cand.is_file() {
                 tried.push(format!("{} (not found)", cand.display()));
@@ -284,17 +296,19 @@ mod tests {
 
     #[test]
     fn dll_search_order() {
-        let c = dll_candidates(Some(r"D:\x\libmpv-2.dll"), Some(Path::new(r"C:\app")), Some(Path::new(r"C:\src\player")));
+        let unpacked = Path::new(r"C:\Users\u\AppData\Local\IPTViewer\mpv\abc\libmpv-2.dll");
+        let c = dll_candidates(Some(r"D:\x\libmpv-2.dll"), Some(unpacked), Some(Path::new(r"C:\app")), Some(Path::new(r"C:\src\player")));
         assert_eq!(c[0], PathBuf::from(r"D:\x\libmpv-2.dll"));
-        assert_eq!(c[1], PathBuf::from(r"C:\app\libmpv-2.dll"));
-        assert_eq!(c[2], PathBuf::from(r"C:\src\player\third_party\mpv\libmpv-2.dll"));
-        assert_eq!(c[3], PathBuf::from("libmpv-2.dll"));
+        assert_eq!(c[1], unpacked.to_path_buf());
+        assert_eq!(c[2], PathBuf::from(r"C:\app\libmpv-2.dll"));
+        assert_eq!(c[3], PathBuf::from(r"C:\src\player\third_party\mpv\libmpv-2.dll"));
+        assert_eq!(c[4], PathBuf::from("libmpv-2.dll"));
 
-        let c = dll_candidates(Some(r"D:\mpvdir"), None, None);
+        let c = dll_candidates(Some(r"D:\mpvdir"), None, None, None);
         assert_eq!(c[0], PathBuf::from(r"D:\mpvdir\libmpv-2.dll"));
         assert_eq!(c.len(), 2);
 
-        let c = dll_candidates(Some("  "), None, None);
+        let c = dll_candidates(Some("  "), None, None, None);
         assert_eq!(c, vec![PathBuf::from("libmpv-2.dll")]);
     }
 }

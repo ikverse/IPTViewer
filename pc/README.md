@@ -7,14 +7,17 @@ Slint, playing video through libmpv. Every other version follows its look and be
 
 ## Install
 
-1. Download `IPTViewer-PC-windows.zip` from the
+1. Download `IPTViewer-PC.exe` from the
    [latest release](https://github.com/ikverse/IPTViewer/releases/latest).
-2. Unzip it into any folder and run `iptviewer.exe`. Keep `libmpv-2.dll` in the same
-   folder: it is the video player.
+2. Put it anywhere and run it. It is the whole app in one file.
 3. Windows may show "Windows protected your PC" because the app is not signed: choose
    **More info › Run anyway**.
 
-Windows 10 and 11, 64-bit. Nothing is installed system-wide; delete the folder to remove it.
+Windows 10 and 11, 64-bit. The video player (libmpv) is packed inside the exe; the first
+start unpacks it once to `%LOCALAPPDATA%\IPTViewer\mpv\`, which takes a second or two.
+Nothing is installed system-wide. To remove the app, delete the exe and
+`%LOCALAPPDATA%\IPTViewer` (which also holds your saved catalogue and settings).
+About libmpv's licence: [THIRD-PARTY.md](../THIRD-PARTY.md).
 
 ## Made for the desktop
 
@@ -81,7 +84,11 @@ Build (Rust 1.95 or newer):
    cargo build --release -p iptviewer
    ```
 
-The app is `target/release/iptviewer.exe`; put `libmpv-2.dll` next to it. `cargo run --release -p iptviewer-ui --example shoot` draws every screen to
+The app is `target/release/iptviewer.exe`, with `libmpv-2.dll` packed inside it by
+`crates/app/build.rs` (set `IPTVIEWER_MPV_DLL` to pack a DLL from somewhere else). Without
+the DLL the build still works, and the exe looks for `libmpv-2.dll` next to itself.
+
+`cargo run --release -p iptviewer-ui --example shoot` draws every screen to
 `crates/ui/compare/app/` with no window on screen.
 
 More detail: [pc-architecture.md](../docs/pc-architecture.md).

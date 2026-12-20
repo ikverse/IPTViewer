@@ -13,6 +13,7 @@ pub mod files;
 pub mod log;
 pub mod matches;
 pub mod media;
+pub mod mpv_unpack;
 pub mod paths;
 pub mod playback;
 pub mod posters;

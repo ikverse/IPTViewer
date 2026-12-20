@@ -35,7 +35,7 @@ Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/rel
 
 | Device | File | How to install |
 |---|---|---|
-| Windows PC (10 and 11, 64-bit) | `IPTViewer-PC-windows.zip` | Unzip anywhere and run `iptviewer.exe`. Keep `libmpv-2.dll` next to it. |
+| Windows PC (10 and 11, 64-bit) | `IPTViewer-PC.exe` | One file: put it anywhere and run it. [More](pc/README.md#install) |
 | Android phone, tablet, foldable, Google TV (Android 7+) | `IPTViewer-Android.apk` | [Install on Android](docs/install-on-android.md) |
 | Samsung TV (2020 and newer) | `IPTViewerInstaller.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on a Samsung TV](docs/install-on-samsung-tv.md) |
 | Samsung TV, by hand | `IPTViewer-SamsungTV-unsigned.wgt` | The TV app package itself, for Tizen Studio users |
@@ -136,4 +136,6 @@ The design, the feature list and the notes on each part are in [`docs/`](docs):
 
 ---
 
-IPTViewer is a personal project, made for one family's screens and shared as it is.
+IPTViewer is a personal project, made for one family's screens and shared as it is. The PC
+app carries libmpv and FFmpeg: see [THIRD-PARTY.md](THIRD-PARTY.md) for their licences and
+source code.
