@@ -111,6 +111,11 @@ export component HomeScreen inherits Rectangle {
                     height: self.preferred-height;
                     spacing: 16px;
                     alignment: start;
+                    // a downloaded update (not in the mockup, 2026-12-21): Restart to update
+                    if Vm.update-label != "": HorizontalLayout {
+                        alignment: start;
+                        Cta { fid: "home/update"; zone: "home/main"; label: Vm.update-label; h: 48px; pad: 20px; icon: IconKind.refresh; }
+                    }
                     Kicker { text: Vm.hero.kicker; }
                     Text {
                         text: Vm.hero.title;

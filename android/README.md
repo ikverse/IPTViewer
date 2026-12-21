@@ -14,11 +14,17 @@ held sideways to a tablet, gets the full PC layout, scaled to fit.
 
 ## Install
 
-1. Download `IPTViewer-Android.apk` from the
-   [latest release](https://github.com/ikverse/IPTViewer/releases/latest).
+1. Download `IPTViewer-Android.apk` from the newest
+   [`android-v…` release](https://github.com/ikverse/IPTViewer/releases?q=android-v).
 2. Open it on the device and allow installing from this source when Android asks.
 
 Step by step, including Google TV: [Install on Android](../docs/install-on-android.md).
+
+**Updates.** The app looks for a newer `android-v…` release once a day (never while a video
+plays) and downloads it. Home then shows "Update 1.2.0 ready · Install", and Settings › About
+has **Install update**: Android's own installer opens and asks before it installs. The first
+time, Android asks to allow IPTViewer to install apps. Settings › About › **Check for updates**
+looks now. Lists, settings and the login stay.
 
 ## Made for every shape
 
@@ -79,5 +85,13 @@ cd android
 gradlew :app:assembleRelease
 ```
 
-The APK is in `app/build/outputs/apk/release/`. More detail:
+The APK is in `app/build/outputs/apk/release/`.
+
+### How to release
+
+1. Raise `versionName` in `app/build.gradle.kts` (`versionCode` follows from it). Only the
+   Android version: the PC and the TV have their own.
+2. Build the release APK as above (debug builds never look for updates).
+3. Make a GitHub release tagged `android-vX.Y.Z` with the APK attached as
+   `IPTViewer-Android.apk`. The installed apps find it within a day. More detail:
 [android-google-tv.md](../docs/android-google-tv.md).

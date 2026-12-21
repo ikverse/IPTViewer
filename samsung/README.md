@@ -10,8 +10,8 @@ video played by the TV's own player for smooth 4K.
 
 The easy way needs only a Windows PC on the same Wi-Fi as the TV:
 
-1. Download `IPTViewerInstaller.exe` from the
-   [latest release](https://github.com/ikverse/IPTViewer/releases/latest).
+1. Download `IPTViewerInstaller.exe` from the newest
+   [`tv-v…` release](https://github.com/ikverse/IPTViewer/releases?q=tv-v).
 2. Run it and follow its five steps: turn on Developer mode on the TV, pick the TV, sign in
    to your own Samsung account (Samsung needs a certificate made for your TV), install.
 
@@ -77,5 +77,14 @@ npm install
 npm run package     # builds dist/ and dist/IPTViewer-unsigned.wgt
 ```
 
-`npm run build -- --no-wasm` rebuilds only the screens. More detail:
+`npm run build -- --no-wasm` rebuilds only the screens.
+
+### How to release
+
+1. Raise `version` in `config.xml`, and the same in `package.json`. Only the TV version:
+   the PC and Android have their own.
+2. Build the package as above, and the installer with `pc\build-release.ps1 -Installer`.
+3. Make a GitHub release tagged `tv-vX.Y.Z` with `IPTViewer-SamsungTV-unsigned.wgt` and
+   `IPTViewerInstaller.exe` attached. The TV app does not update itself: run the installer
+   again. More detail:
 [samsung-tv.md](../docs/samsung-tv.md), [samsung-architecture.md](../docs/samsung-architecture.md).

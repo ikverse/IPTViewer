@@ -40,6 +40,8 @@ if (-not (Test-Path -LiteralPath $MpvDll -PathType Leaf)) {
         "and unpack it into pc\crates\player\third_party\mpv\.")
 }
 $env:IPTVIEWER_MPV_DLL = (Resolve-Path -LiteralPath $MpvDll).Path
+# a release build checks GitHub for newer pc-v releases (src/update.rs); dev builds never do
+$env:IPTVIEWER_RELEASE = "1"
 $dllSize = (Get-Item -LiteralPath $MpvDll).Length
 Write-Host ("libmpv-2.dll: {0:N1} MB" -f ($dllSize / 1MB))
 

@@ -64,6 +64,7 @@ import app.iptviewer.ui.focus.FocusLook
 import app.iptviewer.ui.focus.Pressable
 import app.iptviewer.ui.focus.keyboardMode
 import app.iptviewer.ui.layout.LocalStage
+import app.iptviewer.screens.UpdateNotice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,6 +81,7 @@ fun WideHome(app: AppState, home: Home?) {
     LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
         val h = home ?: return@LazyColumn
         item("banner") { if (h.banner.isNotEmpty()) Hero(app, h.banner) else Spacer(Modifier.height(120.dp)) }
+        item("update") { UpdateNotice(app, LocalStage.current.margin.dp) }
         for (row in h.rows) {
             when (row) {
                 is HomeRow.Continue -> if (row.tiles.isNotEmpty()) item("c:" + row.title) {

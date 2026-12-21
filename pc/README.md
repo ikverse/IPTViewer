@@ -7,8 +7,8 @@ Slint, playing video through libmpv. Every other version follows its look and be
 
 ## Install
 
-1. Download `IPTViewer-PC.exe` from the
-   [latest release](https://github.com/ikverse/IPTViewer/releases/latest).
+1. Download `IPTViewer-PC.exe` from the newest
+   [`pc-v…` release](https://github.com/ikverse/IPTViewer/releases?q=pc-v).
 2. Put it anywhere and run it. It is the whole app in one file.
 3. Windows may show "Windows protected your PC" because the app is not signed: choose
    **More info › Run anyway**.
@@ -18,6 +18,12 @@ start unpacks it once to `%LOCALAPPDATA%\IPTViewer\mpv\`, which takes a second o
 Nothing is installed system-wide. To remove the app, delete the exe and
 `%LOCALAPPDATA%\IPTViewer` (which also holds your saved catalogue and settings).
 About libmpv's licence: [THIRD-PARTY.md](../THIRD-PARTY.md).
+
+**Updates.** The app looks for a newer `pc-v…` release once a day (never while a video plays)
+and downloads it beside the exe. Home then shows "Update 1.1.0 ready · Restart", and Settings
+› About has **Restart to update**: the app swaps the exe and starts again. Settings › About ›
+**Check for updates** looks now. If the exe's folder cannot be written to (for example
+Program Files), the app offers the download page instead.
 
 ## Made for the desktop
 
@@ -91,7 +97,15 @@ Build (Rust 1.95 or newer):
 For development, plain `cargo build --release -p iptviewer` gives
 `target/release/iptviewer.exe`, with `libmpv-2.dll` packed inside it by
 `crates/app/build.rs`. Without the DLL that build still works, and the exe looks for
-`libmpv-2.dll` next to itself.
+`libmpv-2.dll` next to itself. Only `build-release.ps1` builds look for updates.
+
+### How to release
+
+1. Raise `version` in `crates/app/Cargo.toml`. Only the PC version: Android and the TV have
+   their own.
+2. Run `.\build-release.ps1`.
+3. Make a GitHub release tagged `pc-vX.Y.Z` with `dist\IPTViewer-PC.exe` attached under that
+   name. The installed apps find it within a day.
 
 `cargo run --release -p iptviewer-ui --example shoot` draws every screen to
 `crates/ui/compare/app/` with no window on screen.

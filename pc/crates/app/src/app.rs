@@ -108,6 +108,29 @@ pub enum Msg {
     AccountSignOut,
     /// the account service's answer
     Cloud(Answer),
+    /// auto update (not in the mockup): Settings › Check for updates / Restart to update /
+    /// Get version, or Home's update button; then the background check's answers
+    UpdateNow,
+    Update(crate::update::Got),
+}
+
+/// Auto update (src/update.rs).
+#[derive(Default)]
+struct Upd {
+    busy: bool,
+    /// when the last check began (seconds); None: not yet
+    last: Option<i64>,
+    /// Settings' line: "Checking…", "Up to date", …
+    line: String,
+    /// downloaded, waiting for the restart: (version, the file)
+    ready: Option<(String, PathBuf)>,
+    /// newer, but this folder cannot be written to: (version, release page)
+    manual: Option<(String, String)>,
+    /// the check was asked for in Settings
+    asked: bool,
+    /// Restart to update was pressed: main() starts this exe (the new one now) once the
+    /// window has closed
+    restart: Option<PathBuf>,
 }
 
 /// The IPTViewer account on this PC (docs/account-sync.md).
@@ -259,6 +282,7 @@ pub struct App {
     /// the IPTViewer account and its sync
     cloud: Cloud,
     acct: Acct,
+    upd: Upd,
     /// set by the store after each change the account syncs
     changed: Rc<Cell<bool>>,
 }
@@ -365,6 +389,7 @@ impl App {
             matches,
             cloud,
             acct: Acct { saved, last_try: account::now_secs(), ..Default::default() },
+            upd: Upd::default(),
             changed,
         };
         app.update_facts();
@@ -451,6 +476,8 @@ impl App {
             Msg::AccountSyncNow => self.cloud_sync(),
             Msg::AccountSignOut => self.account_sign_out(),
             Msg::Cloud(a) => self.cloud_answer(a),
+            Msg::UpdateNow => self.update_now(),
+            Msg::Update(g) => self.update_got(g),
             Msg::OpenTitle(id) => {
                 if Ids::parse(&id).is_some_and(|(k, _)| k == Kind::Series) {
                     self.ensure_info(&id);
@@ -844,6 +871,9 @@ impl App {
                     None => "Not synced yet".to_string(),
                 }
             }),
+            update_line: Some(self.upd.line.clone()),
+            update_ready: self.upd.ready.as_ref().map(|(v, _)| v.clone()),
+            update_manual: self.upd.manual.as_ref().map(|(v, _)| v.clone()),
         };
         self.screens.with(|c| c.set_facts(f));
     }
@@ -865,10 +895,103 @@ impl App {
         }
         self.matches_run(false);
         self.screens.with(|c| c.matches_changed(false));
+        // auto update: a release build looks once a day, never while a video plays
+        let due = self.upd.last.is_none_or(|t| now - t >= crate::update::EVERY);
+        if due && crate::update::release_build() && self.playing.is_none() {
+            self.update_check();
+        }
         // the account: within a minute after a change, and every 5 minutes
         if self.acct.saved.is_some() && !self.acct.busy && (self.changed.get() || now - self.acct.last_try >= SYNC_EVERY) {
             self.cloud_sync();
         }
+    }
+
+    // ------------------------------------------------------------ auto update
+
+    /// Looks for a newer pc-v release (and downloads it), unless one is ready or a check runs.
+    fn update_check(&mut self) {
+        if self.upd.busy || self.upd.ready.is_some() {
+            return;
+        }
+        self.upd.busy = true;
+        self.upd.last = Some(account::now_secs());
+        self.upd.line = "Checking…".into();
+        let ib = self.inbox.clone();
+        crate::update::check(Arc::new(move |g| ib.send(Msg::Update(g))));
+        self.update_facts();
+    }
+
+    /// Settings' row and Home's button: restart into the downloaded version, open the
+    /// download page, or check now.
+    fn update_now(&mut self) {
+        if let Some((v, file)) = self.upd.ready.clone() {
+            match crate::update::swap(&file) {
+                Ok(exe) => {
+                    log::line(&format!("update: restarting into version {v}"));
+                    self.upd.restart = Some(exe);
+                    self.video_do(|v| v.stop());
+                    let _ = self.screens.window().hide();
+                    let _ = slint::quit_event_loop();
+                }
+                Err(e) => {
+                    log::line(&format!("update: {e}"));
+                    self.upd.ready = None;
+                    self.upd.line = "Couldn't update".into();
+                    self.screens.with(|c| c.toast("Couldn't update. Try again later."));
+                    self.update_facts();
+                }
+            }
+            return;
+        }
+        if let Some((_, page)) = &self.upd.manual {
+            crate::update::open_page(page);
+            return;
+        }
+        if !crate::update::release_build() {
+            self.upd.line = "Only in release builds".into();
+            self.update_facts();
+            return;
+        }
+        self.upd.asked = true;
+        self.update_check();
+    }
+
+    fn update_got(&mut self, g: crate::update::Got) {
+        use crate::update::Got;
+        match g {
+            Got::Found(v) => self.upd.line = format!("Downloading {v}…"),
+            Got::UpToDate => {
+                self.upd.busy = false;
+                self.upd.line = "Up to date".into();
+            }
+            Got::Ready(v, file) => {
+                self.upd.busy = false;
+                self.upd.line = format!("Version {v} is ready");
+                self.screens.with(|c| c.toast(&format!("Update {v} is ready · Restart to update")));
+                self.upd.ready = Some((v, file));
+            }
+            Got::Manual(v, page) => {
+                self.upd.busy = false;
+                self.upd.line = format!("Version {v} is out");
+                if self.upd.asked {
+                    self.screens.with(|c| c.toast(&format!("Version {v} is out · get it from the download page")));
+                }
+                self.upd.manual = Some((v, page));
+            }
+            Got::Failed => {
+                self.upd.busy = false;
+                self.upd.line = "Couldn't check".into();
+                // tried again in an hour, not a day
+                self.upd.last = Some(account::now_secs() - crate::update::EVERY + 60 * 60);
+            }
+        }
+        self.upd.asked = false;
+        self.update_facts();
+    }
+
+    /// Restart to update was pressed: main() starts the new exe after the window closed.
+    pub fn restart_wanted(&self) -> Option<PathBuf> {
+        self.upd.restart.clone()
     }
 
     // ------------------------------------------------------------ the IPTViewer account
@@ -1948,6 +2071,8 @@ fn wire_events(screens: &Screens, inbox: &Inbox) {
     ev.on_account_forgot(move |email| ib.send(Msg::AccountForgot(email.trim().to_string())));
     let ib = inbox.clone();
     ev.on_account_sync_now(move || ib.send(Msg::AccountSyncNow));
+    let ib = inbox.clone();
+    ev.on_update_now(move || ib.send(Msg::UpdateNow));
     let ib = inbox.clone();
     ev.on_account_sign_out(move || ib.send(Msg::AccountSignOut));
     // the frameless window's own controls act at once (a drag must start while the

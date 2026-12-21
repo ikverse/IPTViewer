@@ -96,6 +96,7 @@ fun HomeScreen(app: AppState) {
                 item("banner") {
                     if (h.banner.isNotEmpty()) Banner(app, h.banner, if (wide) 460.dp else 400.dp) else Spacer(Modifier.height(56.dp))
                 }
+                item("update") { UpdateNotice(app, 16.dp) }
                 for (row in h.rows) {
                     when (row) {
                         is HomeRow.Continue -> if (row.tiles.isNotEmpty()) item("c:" + row.title) {

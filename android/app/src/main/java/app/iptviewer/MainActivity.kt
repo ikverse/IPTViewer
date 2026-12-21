@@ -25,6 +25,7 @@ import app.iptviewer.core.platform.PickerSettingsFile
 import app.iptviewer.player.Media3Player
 import app.iptviewer.player.VideoSurface
 import app.iptviewer.services.RealServices
+import app.iptviewer.services.Updater
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,29 @@ object AppGraph {
                 // the screen draws the subtitle line itself, in the app's font and text size
                 videoSurface = { m -> VideoSurface(player, m, subtitles = null) },
             ).also { made = it }
+        }
+    }
+}
+
+/** Auto update (services/Updater.kt), made once per process; it looks once a day. */
+object UpdateGraph {
+    @Volatile
+    private var made: Updater? = null
+
+    fun updater(context: Context): Updater = made ?: synchronized(this) {
+        made ?: run {
+            val player = AppGraph.services(context).player as? Media3Player
+            Updater(
+                context = context.applicationContext,
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                current = BuildConfig.VERSION_NAME,
+                currentCode = BuildConfig.VERSION_CODE.toLong(),
+                enabled = !BuildConfig.DEBUG,
+                playing = { player?.isPlaying?.value == true },
+            ).also {
+                made = it
+                it.startDaily()
+            }
         }
     }
 }
@@ -114,7 +138,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { posture = postureOf(it) }
             }
-            App(services, posture, exit = { finish() }, window = window)
+            App(services, posture, exit = { finish() }, window = window, updater = UpdateGraph.updater(this@MainActivity))
         }
     }
 

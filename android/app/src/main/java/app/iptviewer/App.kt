@@ -103,7 +103,7 @@ private class Kept(val bundle: Bundle?) {
  * pictures and tests reach the app's state.
  */
 @Composable
-fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = {}, window: WindowControl = WindowControl.None, onState: (AppState) -> Unit = {}) {
+fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = {}, window: WindowControl = WindowControl.None, updater: app.iptviewer.services.Updater? = null, onState: (AppState) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val kept = rememberSaveable(saver = Saver<Kept, Bundle>(save = { it.app?.save() ?: Bundle() }, restore = { Kept(it) })) { Kept(null) }
     val savedNav = kept.bundle?.getStringArrayList("nav")
@@ -111,6 +111,7 @@ fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = 
         AppState(services, Navigator.restore(savedNav) ?: Navigator(listOf(Route.Home)), scope, exit).also {
             it.restore(kept.bundle)
             it.windowControl = window
+            it.updater = updater
             kept.app = it
         }
     }

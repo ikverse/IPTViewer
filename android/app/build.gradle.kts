@@ -14,8 +14,11 @@ android {
         applicationId = "app.iptviewer"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // The Android app's own version: raise it for each Android release, tagged
+        // android-vX.Y.Z (the PC and the TV have their own). versionCode follows from it, so
+        // every release installs over the one before.
+        versionName = "1.1.0"
+        versionCode = versionName!!.split(".").map(String::toInt).let { (a, b, c) -> a * 10000 + b * 100 + c }
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

@@ -24,6 +24,9 @@ export global Vm {
     in property <string> forget-title;
     // the dialog's question: Continue watching, or Continue watching live TV (not in the mockup)
     in property <string> forget-question: "Remove from Continue watching?";
+    // a downloaded update waits (not in the mockup, 2026-12-21): Home's button above the
+    // banner, "Update 1.1.0 ready · Restart"; "" hides it
+    in property <string> update-label;
 
     // home
     in property <HeroVM> hero;
@@ -194,6 +197,8 @@ export global Events {
     callback account-forgot(/* email */ string);
     callback account-sync-now();
     callback account-sign-out();
+    // Settings › Check for updates / Restart to update / Get version, and Home's update button
+    callback update-now();
     callback retry-stream(/* id */ string);
     callback try-other-version(/* channel id */ string, /* version */ string);
     // everything else the player does: toggle, seek(+/-s), seek-to(s), prev, next, channel(id),

@@ -32,6 +32,7 @@ import app.iptviewer.core.SettingKeys
 import app.iptviewer.nav.Route
 import app.iptviewer.readable
 import app.iptviewer.services.SettingsInfo
+import app.iptviewer.services.updateState
 import app.iptviewer.ui.components.Header
 import app.iptviewer.ui.components.SettingHead
 import app.iptviewer.ui.components.SettingItem
@@ -46,6 +47,7 @@ fun SettingsScreen(app: AppState) {
     val settings by produceState(emptyList<Setting>(), version, app.changes) { value = runCatching { app.brain.settings() }.getOrDefault(emptyList()) }
     var confirm by remember { mutableStateOf("") }
     var importLines by remember { mutableStateOf<List<String>?>(null) }
+    val update = updateState(app.updater)
     val scope = rememberCoroutineScope()
     fun value(k: String) = settings.firstOrNull { it.key == k }?.value ?: ""
     fun title(k: String, fallback: String) = settings.firstOrNull { it.key == k }?.title ?: fallback
@@ -165,6 +167,12 @@ fun SettingsScreen(app: AppState) {
 
         head("About")
         item("Version", info?.version ?: "", null)
+        // auto update (not in the mockup, 2026-12-21), as on the PC
+        app.updater?.let { u ->
+            val ready = update.ready
+            if (ready != null) item("Install update", "Version $ready is ready", { u.press(app::showToast) }, strong = true)
+            else item("Check for updates", update.line, { u.press(app::showToast) })
+        }
         item("Series posters from TVmaze.com (CC BY-SA)", "", null)
     }
 

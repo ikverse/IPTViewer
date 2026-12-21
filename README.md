@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ikverse/IPTViewer/releases/latest">Download</a> ·
+  <a href="https://github.com/ikverse/IPTViewer/releases">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#the-apps">The apps</a> ·
@@ -31,7 +31,9 @@ them.
 
 ## Download
 
-Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/releases/latest).
+Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/releases). Each app has its own version and its own
+releases: `pc-v…` for the PC, `android-v…` for Android, `tv-v…` for the Samsung TV (the
+releases before them are tagged by date). The PC and Android apps update themselves.
 
 | Device | File | How to install |
 |---|---|---|

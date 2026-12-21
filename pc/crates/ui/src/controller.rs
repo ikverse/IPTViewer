@@ -183,6 +183,14 @@ pub struct Facts {
     pub sync_email: Option<String>,
     /// Settings › Account: "Last synced today at 21:04", "Syncing…", "Couldn't sync"
     pub sync_line: Option<String>,
+    /// Settings › About › Check for updates (not in the mockup, 2026-12-21): "Checking…",
+    /// "Up to date", "Downloading 1.1.0…", "Couldn't check"; None: the row is not shown
+    pub update_line: Option<String>,
+    /// a downloaded update waits for a restart: its version (the Home notice, and the row
+    /// becomes "Restart to update")
+    pub update_ready: Option<String>,
+    /// a newer version this exe's folder cannot take: its version ("Get version 1.1.0")
+    pub update_manual: Option<String>,
 }
 
 /// Search results the app found for `q`, as title and channel ids, best first.
@@ -1290,6 +1298,8 @@ impl Controller {
                     self.account_say(iptviewer_core::cloud::MSG_RESET_SENT, true);
                 }
             }
+            // Settings › Check for updates, or Restart to update (and the Home notice)
+            "update" => ev.invoke_update_now(),
             "acsync" => {
                 ev.invoke_account_sync_now();
                 if !self.real {
@@ -2104,6 +2114,14 @@ impl Controller {
         }
         // the rows leave out the banner's first movie (they stay put while it turns)
         let first = self.hero_ids.first().and_then(|id| self.find(id)).map(|m| m.id.clone()).unwrap_or_default();
+        // a downloaded update (not in the mockup, 2026-12-21): a small button above the banner
+        match &self.facts.update_ready {
+            Some(v) => {
+                al.add("home/update");
+                vm.set_update_label(ss(format!("Update {v} ready · Restart")));
+            }
+            None => vm.set_update_label(SharedString::new()),
+        }
         let Some(f) = self.hero_ids.get(self.hero_ix).and_then(|id| self.find(id)).cloned() else {
             // no movies at all: no banner
             self.auto_screen = None;
@@ -3008,6 +3026,14 @@ impl Controller {
         }
         rows.push(h("About"));
         rows.push(info("Version", self.facts.version.as_deref().unwrap_or("0.1 (sample data)")));
+        // auto update (not in the mockup, 2026-12-21)
+        if let Some(line) = &self.facts.update_line {
+            match (&self.facts.update_ready, &self.facts.update_manual) {
+                (Some(v), _) => rows.push(row(al, "update", "Restart to update", format!("Version {v} is ready"))),
+                (None, Some(v)) => rows.push(row(al, "update", &format!("Get version {v}"), "Opens the download page".into())),
+                (None, None) => rows.push(row(al, "update", "Check for updates", line.clone())),
+            }
+        }
         // the credit TVmaze's licence asks for (CC BY-SA)
         rows.push(info("Series posters from TVmaze.com (CC BY-SA)", ""));
         self.auto_screen = Some("settings/refresh".into());
@@ -3679,9 +3705,10 @@ impl Controller {
 
     /// Lines only the app knows (account, last synced, …). Redraws Settings if it shows.
     pub fn set_facts(&mut self, f: Facts) {
+        let notice = f.update_ready != self.facts.update_ready;
         self.facts = f;
         self.ui().global::<Vm>().set_offline_text(ss(self.offline_text()));
-        if self.screen == "settings" {
+        if self.screen == "settings" || (notice && self.screen == "home") {
             self.rerender_screen();
         }
     }

@@ -48,6 +48,8 @@ fn run() -> Result<(), String> {
     let paths = Paths::default_location().map_err(|e| format!("data folder: {e}"))?;
     log::init_file(paths.log());
     log::line(&format!("IPTViewer {} starting", env!("CARGO_PKG_VERSION")));
+    // the exe an update replaced (src/update.rs)
+    iptviewer_app::update::clean_up();
 
     // 0. the video player's DLL, unpacked from inside this exe the first time
     let mpv_len = env!("IPTVIEWER_MPV_LEN").parse().unwrap_or(0);
@@ -100,6 +102,15 @@ fn run() -> Result<(), String> {
     screens.window().show().map_err(|e| format!("show: {e}"))?;
     drain(); // anything queued while starting (e.g. the first sync)
     slint::run_event_loop().map_err(|e| format!("event loop: {e}"))?;
+    // Restart to update: the new exe is in this one's place now
+    let restart = APP.with(|a| a.borrow().as_ref().and_then(|a| a.try_borrow().ok().and_then(|a| a.restart_wanted())));
+    if let Some(exe) = restart {
+        match std::process::Command::new(exe).spawn() {
+            Ok(_) => log::line("closed for the update; the new version is starting"),
+            Err(e) => log::line(&format!("update: could not start the new version: {e}")),
+        }
+        return Ok(());
+    }
     log::line("closed");
     Ok(())
 }

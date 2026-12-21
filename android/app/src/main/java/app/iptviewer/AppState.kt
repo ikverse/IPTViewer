@@ -126,6 +126,9 @@ class AppState(
     /** Full screen in a resizable window (F, Esc); null where the app cannot have it. */
     var windowControl: WindowControl = WindowControl.None
 
+    /** Auto update (not in the mockup, 2026-12-21); null in the pictures and tests. */
+    var updater: app.iptviewer.services.Updater? = null
+
     /** The banner movie shown on Home, kept when coming back. */
     var bannerPage by mutableIntStateOf(0)
 
