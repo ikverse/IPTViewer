@@ -163,7 +163,7 @@ fn work(sh: &Shared, src: &Sources, grabber: Option<&dyn Grabber>, done: &(dyn F
         };
         let file = paths.art_of(&job.key);
         if let Some(p) = std::fs::read(&file).ok().and_then(|b| decode(&b, ART_MAX)) {
-            done(g_no, job.slot, Found::Pic(p));
+            done(g_no, job.slot, Found::Pic(p.with_tile()));
             continue;
         }
         if sh.st.lock().unwrap_or_else(|e| e.into_inner()).misses.contains(&job.key) {
@@ -180,7 +180,7 @@ fn work(sh: &Shared, src: &Sources, grabber: Option<&dyn Grabber>, done: &(dyn F
         }
         if let Some((bytes, p)) = pic {
             keep(&file, &bytes);
-            done(g_no, job.slot, Found::Pic(p));
+            done(g_no, job.slot, Found::Pic(p.with_tile()));
             continue;
         }
         if sh.playing.load(Ordering::SeqCst) {
@@ -201,7 +201,7 @@ fn work(sh: &Shared, src: &Sources, grabber: Option<&dyn Grabber>, done: &(dyn F
                             let _ = std::fs::remove_file(&tmp);
                             if let Some(p) = decode(&bytes, ART_MAX) {
                                 keep(&file, &bytes);
-                                done(g_no, job.slot, Found::Pic(p));
+                                done(g_no, job.slot, Found::Pic(p.with_tile()));
                                 continue;
                             }
                         }

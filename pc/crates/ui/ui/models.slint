@@ -11,6 +11,8 @@ export struct PosterVM {
     color: color,
     poster: image,
     has-poster: bool,
+    // `poster` is the tiles' copy with round corners (no clip needed)
+    rounded: bool,
 }
 
 export struct PosterRowVM {

@@ -422,6 +422,8 @@ pub struct Controller {
     hero_ids: Vec<String>,
     hero_ix: usize,
     hero_timer: Timer,
+    /// the poster tiles' copies, round corners included, by poster slot (2026-12-21)
+    tiles: HashMap<usize, Image>,
     /// Live TV › Matches: where the cards come from (the sample's when None and not real),
     /// the competition filter, each card's channels (station ids) by card id, team logos by
     /// address, and the live count last drawn (the clock redraws when it changes)
@@ -504,6 +506,7 @@ impl Controller {
             team_logos: HashMap::new(),
             m_drawn: (0, -1),
             hero_timer: Timer::default(),
+            tiles: HashMap::new(),
         }
     }
 
@@ -1935,7 +1938,11 @@ impl Controller {
 
     fn poster_vm(&self, it: &Title, fid: SharedString) -> PosterVM {
         let pic = self.poster_img(it.poster);
+        let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
+        let rounded = tile.is_some();
+        let pic = tile.or(pic);
         PosterVM {
+            rounded,
             fid,
             id: ss(&it.id),
             listed: self.lib.in_list(&it.id),
@@ -1951,7 +1958,11 @@ impl Controller {
     /// The same, with a poster only if it is already loaded: nothing is asked for.
     fn poster_vm_quiet(&self, it: &Title, fid: SharedString) -> PosterVM {
         let pic = it.poster.and_then(|i| self.cat.posters.get(i)).filter(|img| img.size().width > 0).cloned();
+        let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
+        let rounded = tile.is_some();
+        let pic = tile.or(pic);
         PosterVM {
+            rounded,
             fid,
             id: ss(&it.id),
             listed: self.lib.in_list(&it.id),
@@ -2578,20 +2589,54 @@ impl Controller {
         if (a, b) == (ca, cb) {
             return;
         }
+        use slint::Model;
+        let ui = self.ui();
+        let vm = ui.global::<Vm>();
+        let cur = vm.get_lib_rows();
         let mut al = Alive::default();
-        let rows = self.lib_rows(a, b, &mut al);
-        let new: HashSet<String> = al.0.remove("lib").unwrap_or_default();
+        // the rows still wanted stay as they are (their tiles neither rebuild nor report
+        // again); only the rows that came near the view are built (2026-12-21)
+        match cur.as_any().downcast_ref::<VecModel<PosterRowVM>>().filter(|_| a < cb && ca < b && cur.row_count() == cb - ca) {
+            Some(vec) => {
+                // the end first, so the indexes at the start stay right
+                if b < cb {
+                    for _ in b..cb {
+                        vec.remove(vec.row_count() - 1);
+                    }
+                } else if b > cb {
+                    for row in self.lib_rows(cb, b, &mut al) {
+                        vec.push(row);
+                    }
+                }
+                if a > ca {
+                    for _ in ca..a {
+                        vec.remove(0);
+                    }
+                } else if a < ca {
+                    for (k, row) in self.lib_rows(a, ca, &mut al).into_iter().enumerate() {
+                        vec.insert(k, row);
+                    }
+                }
+            }
+            // no row in common: all of them new
+            None => vm.set_lib_rows(model(self.lib_rows(a, b, &mut al))),
+        }
+        // what can take the focus: the tiles of every built row
+        let rows = vm.get_lib_rows();
+        let mut tiles: HashSet<String> = HashSet::new();
+        for r in 0..rows.row_count() {
+            if let Some(row) = rows.row_data(r) {
+                tiles.extend(row.items.iter().map(|p| p.fid.to_string()));
+            }
+        }
         {
             let mut reg = self.reg.borrow_mut();
             let mut alive: HashSet<String> = reg.alive_of("lib").into_iter().filter(|f| !act_of(f).starts_with("detail:")).collect();
-            alive.extend(new);
+            alive.extend(tiles);
             reg.set_alive("lib", alive);
         }
         self.lib_win.set((a, b));
-        let ui = self.ui();
-        let vm = ui.global::<Vm>();
         self.set_lib_pads(&vm, a, b);
-        vm.set_lib_rows(model(rows));
     }
 
     fn render_library(&mut self, vm: &Vm, al: &mut Alive) {
@@ -3365,6 +3410,7 @@ impl Controller {
     /// A new catalogue (after a sync). Screens showing a title that is gone go Home.
     pub fn set_catalogue(&mut self, cat: Catalogue) {
         self.cat = cat;
+        self.tiles.clear();
         self.facets_cache.borrow_mut().clear();
         self.values_cache.borrow_mut().clear();
         self.hits = None;
@@ -3378,11 +3424,21 @@ impl Controller {
     }
 
     /// Poster pictures arrived: (index into `Catalogue::posters`, picture).
-    pub fn set_posters(&mut self, pics: Vec<(usize, Image)>) {
-        for (i, img) in pics {
+    /// (index into `Catalogue::posters`, picture, the tiles' copy with round corners).
+    pub fn set_posters(&mut self, pics: Vec<(usize, Image, Option<Image>)>) {
+        let arrived: HashSet<usize> = pics.iter().map(|(i, _, _)| *i).collect();
+        for (i, img, tile) in pics {
             if let Some(slot) = self.cat.posters.get_mut(i) {
                 *slot = img;
+                if let Some(t) = tile {
+                    self.tiles.insert(i, t);
+                }
             }
+        }
+        // Live TV shows no posters: nothing to draw again (2026-12-21: it drew its whole
+        // channel list again for every batch)
+        if self.screen == "live" {
+            return;
         }
         // Search: only the result rows still waiting for a poster change
         if self.screen == "search" && self.p.is_none() {
@@ -3408,7 +3464,80 @@ impl Controller {
             }
             return;
         }
+        // Movies, Series, My list and Home: only the tiles still waiting for one of these
+        // posters change (2026-12-21: drawing the whole screen again for each batch made
+        // scrolling stutter)
+        if matches!(self.screen.as_str(), "movies" | "series" | "mylist" | "home") && self.p.is_none() {
+            if self.fill_posters(&arrived) {
+                return;
+            }
+        }
         self.redraw_after_data();
+    }
+
+    /// Puts arrived posters (their slots) into the tiles on screen that wait for them.
+    /// False when Home has a tile that is not a poster tile waiting for one (Continue
+    /// watching falls back on the poster): then the screen is drawn again.
+    fn fill_posters(&self, arrived: &HashSet<usize>) -> bool {
+        use slint::Model;
+        // the titles whose poster arrived, by id: one pass over the catalogue
+        let mut slot_of: HashMap<&str, usize> = HashMap::new();
+        for t in self.cat.movies.iter().chain(self.cat.series.iter()) {
+            if let Some(i) = t.poster.filter(|i| arrived.contains(i)) {
+                slot_of.insert(t.id.as_str(), i);
+            }
+        }
+        if slot_of.is_empty() {
+            return true;
+        }
+        let pic = |id: &str| slot_of.get(id).and_then(|i| self.cat.posters.get(*i)).filter(|img| img.size().width > 0).cloned();
+        let tile = |id: &str| slot_of.get(id).and_then(|i| self.tiles.get(i)).cloned();
+        let fill = |m: &ModelRc<PosterVM>| {
+            for r in 0..m.row_count() {
+                let Some(mut p) = m.row_data(r) else { continue };
+                if p.has_poster {
+                    continue;
+                }
+                if let Some(img) = pic(&p.id) {
+                    let t = tile(&p.id);
+                    p.rounded = t.is_some();
+                    p.poster = t.unwrap_or(img);
+                    p.has_poster = true;
+                    m.set_row_data(r, p);
+                }
+            }
+        };
+        let ui = self.ui();
+        let vm = ui.global::<Vm>();
+        if self.screen == "home" {
+            let rows = vm.get_rows();
+            for r in 0..rows.row_count() {
+                let Some(row) = rows.row_data(r) else { continue };
+                fill(&row.posters);
+                for w in 0..row.wides.row_count() {
+                    if row.wides.row_data(w).is_some_and(|x| !x.has_still && slot_of.contains_key(x.id.as_str())) {
+                        return false;
+                    }
+                }
+            }
+            let mut hero = vm.get_hero();
+            if !hero.has_poster {
+                let id = act_of(&hero.play_fid).strip_prefix("play:").unwrap_or("").to_string();
+                if let Some(img) = pic(&id) {
+                    hero.poster = img;
+                    hero.has_poster = true;
+                    vm.set_hero(hero);
+                }
+            }
+        } else {
+            let rows = vm.get_lib_rows();
+            for r in 0..rows.row_count() {
+                if let Some(row) = rows.row_data(r) {
+                    fill(&row.items);
+                }
+            }
+        }
+        true
     }
 
     /// Left-off pictures arrived: (position key, picture).

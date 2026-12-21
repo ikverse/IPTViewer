@@ -26,11 +26,64 @@ pub struct Pic {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// a poster's copy for the poster tiles: 2:3, tile size, its corners already round
+    /// (`with_tile`)
+    pub tile: Option<Box<Pic>>,
 }
+
+/// The poster tiles' copy: 320x480 at most, the tile's 10px corner on its 199px width.
+const TILE_MAX: (u32, u32) = (320, 480);
 
 impl Pic {
     pub fn to_image(&self) -> slint::Image {
         slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&self.rgba, self.width, self.height))
+    }
+
+    /// The tile copy as a picture, when there is one.
+    pub fn tile_image(&self) -> Option<slint::Image> {
+        self.tile.as_ref().map(|t| t.to_image())
+    }
+
+    /// Adds the poster tiles' copy (2026-12-21): cut to 2:3 from the middle, as the tile's
+    /// cover fit does, shrunk to tile size, with the tile's round corners in its
+    /// transparency. A tile then needs no rounded clip, which made Slint draw every tile
+    /// off-screen first on each frame and scrolling stutter.
+    pub fn with_tile(mut self) -> Pic {
+        self.tile = rounded_tile(&self).map(Box::new);
+        self
+    }
+}
+
+fn rounded_tile(p: &Pic) -> Option<Pic> {
+    let img = image::RgbaImage::from_raw(p.width, p.height, p.rgba.clone())?;
+    // the middle 2:3 of it
+    let (w, h) = (p.width as f32, p.height as f32);
+    let (cw, ch) = if w / h > 2.0 / 3.0 { (h * 2.0 / 3.0, h) } else { (w, w * 3.0 / 2.0) };
+    let (cw, ch) = ((cw.round() as u32).clamp(1, p.width), (ch.round() as u32).clamp(1, p.height));
+    let cut = image::imageops::crop_imm(&img, (p.width - cw) / 2, (p.height - ch) / 2, cw, ch).to_image();
+    let mut t = if cw > TILE_MAX.0 { image::imageops::resize(&cut, TILE_MAX.0, TILE_MAX.1, image::imageops::FilterType::Triangle) } else { cut };
+    let r = t.width() as f32 * 10.0 / 199.0;
+    round_corners(&mut t, r);
+    Some(Pic { width: t.width(), height: t.height(), rgba: t.into_raw(), tile: None })
+}
+
+/// Makes the corners outside a circle of `r` transparent, with a soft edge one pixel wide.
+fn round_corners(img: &mut image::RgbaImage, r: f32) {
+    let (w, h) = (img.width(), img.height());
+    let n = (r.ceil() as u32).min(w / 2).min(h / 2);
+    for y in 0..n {
+        for x in 0..n {
+            // distance of the pixel's centre from the corner circle's centre
+            let (dx, dy) = (r - (x as f32 + 0.5), r - (y as f32 + 0.5));
+            let cover = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            if cover >= 1.0 {
+                continue;
+            }
+            for (px, py) in [(x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y)] {
+                let a = &mut img.get_pixel_mut(px, py).0[3];
+                *a = (*a as f32 * cover).round() as u8;
+            }
+        }
     }
 }
 
@@ -110,7 +163,7 @@ fn work(q: &Queue, paths: &Mutex<Paths>, agent: &ureq::Agent, done: &(dyn Fn(Don
         match job {
             Fetch::Poster(i, url) => {
                 let p = paths.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                done(Done::Poster(i, poster(&p, agent, &url)))
+                done(Done::Poster(i, poster(&p, agent, &url).map(Pic::with_tile)))
             }
             Fetch::Still(key, file) => done(Done::Still(key, std::fs::read(&file).ok().and_then(|b| decode(&b, STILL_MAX)))),
         }
@@ -142,5 +195,5 @@ pub fn decode(bytes: &[u8], max: (u32, u32)) -> Option<Pic> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = if img.width() > max.0 || img.height() > max.1 { img.resize(max.0, max.1, image::imageops::FilterType::Triangle) } else { img };
     let rgba = img.to_rgba8();
-    Some(Pic { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
+    Some(Pic { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw(), tile: None })
 }

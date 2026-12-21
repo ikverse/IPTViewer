@@ -24,17 +24,28 @@ export component Focusable inherits Rectangle {
     in property <string> zone;
     in property <string> hzone;
     out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
-    // push the rectangle when created and whenever it moves (scrolling, layout)
+    // where the control sits with its scrolling areas unscrolled (window pixels): the
+    // position plus the offsets of its area and its sideways row. Scrolling moves both by
+    // the same amount, so this stays put and nothing is reported while scrolling; the focus
+    // engine takes the offsets off again (`Registry`). Rounded to a quarter pixel so float
+    // noise does not count as a move. (2026-12-21: reporting on every scroll step made
+    // scrolling stutter.)
+    property <length> sx: root.hzone != "" ? Nav.scroll-of(root.hzone, Nav.scroll-rev) * Nav.stage-scale : 0px;
+    property <length> sy: root.zone != "" && root.zone != "top" ? Nav.scroll-of(root.zone, Nav.scroll-rev) * Nav.stage-scale : 0px;
+    property <length> cx: round((root.absolute-position.x + root.sx) * 4 / 1px) * 1px / 4;
+    property <length> cy: round((root.absolute-position.y + root.sy) * 4 / 1px) * 1px / 4;
+    // push the rectangle when created and whenever it moves (layout, not scrolling)
     function send() {
         if root.fid != "" {
-            Nav.report(root.fid, root.zone, root.hzone, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+            Nav.report(root.fid, root.zone, root.hzone, root.cx, root.cy, root.width, root.height);
         }
     }
     init => { root.send(); }
     // Nav.epoch goes up when everything must report again (the app starts listening)
     property <int> epoch: Nav.epoch;
     changed epoch => { root.send(); }
-    changed absolute-position => { root.send(); }
+    changed cx => { root.send(); }
+    changed cy => { root.send(); }
     changed width => { root.send(); }
     changed height => { root.send(); }
     changed fid => { root.send(); }
@@ -364,11 +375,16 @@ export component Art inherits Rectangle {
     in property <length> fs: 30px;
     in property <length> lh: 32px;
     in property <length> radius: 10px;
-    background: root.c;
+    // the picture's own corners are already round (the poster tiles' copy): no rounded clip,
+    // which made Slint draw the tile off-screen first on every frame (2026-12-21)
+    in property <bool> rounded;
     border-radius: root.radius;
-    clip: true;
+    background: root.rounded && root.has-poster ? transparent : root.c;
+    clip: !(root.rounded && root.has-poster);
+    // the colour tile and its title only while there is no picture: the picture covers them
+    property <bool> placeholder: !root.has-poster;
     // ::before  right: -20%; top: -30%; width: 70%; aspect-ratio: 1
-    Rectangle {
+    if root.placeholder: Rectangle {
         width: root.width * 0.7;
         height: self.width;
         x: root.width * 0.5;
@@ -377,14 +393,14 @@ export component Art inherits Rectangle {
         background: rgba(255, 255, 255, 0.08);
     }
     // ::after  left: -10%; bottom: -45%; width: 120%; height: 70%
-    Ellipse {
+    if root.placeholder: Ellipse {
         x: -root.width * 0.1;
         y: root.height * 0.75;
         width: root.width * 1.2;
         height: root.height * 0.7;
         tint: rgba(0, 0, 0, 0.22);
     }
-    label := Text {
+    if root.placeholder: Text {
         x: root.pad;
         width: root.width - 2 * root.pad;
         y: root.height - root.pad - self.height;

@@ -230,7 +230,7 @@ pub struct App {
     art: Art,
     art_gen: u64,
     asked_stills: HashSet<String>,
-    new_posters: Vec<(usize, Image)>,
+    new_posters: Vec<(usize, Image, Option<Image>)>,
     new_stills: Vec<(String, Image)>,
     loader: Loader,
     searcher: Searcher,
@@ -427,7 +427,7 @@ impl App {
             Msg::Art(g, slot, f) => {
                 if g == self.art_gen {
                     match f {
-                        Found::Pic(p) => self.new_posters.push((slot, p.to_image())),
+                        Found::Pic(p) => self.new_posters.push((slot, p.to_image(), p.tile_image())),
                         Found::Later => {
                             self.asked_posters.remove(&slot);
                         }
@@ -477,7 +477,7 @@ impl App {
                 }
             }
             Msg::Pictures(d) => match d {
-                Done::Poster(i, Some(p)) => self.new_posters.push((i, p.to_image())),
+                Done::Poster(i, Some(p)) => self.new_posters.push((i, p.to_image(), p.tile_image())),
                 // the provider's poster could not be had: look for another
                 Done::Poster(i, None) => self.ask_art(i),
                 Done::Still(k, Some(p)) => self.new_stills.push((k, p.to_image())),

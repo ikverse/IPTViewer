@@ -125,7 +125,7 @@ impl Screens {
 
     /// Where a control was last drawn, in stage units: (x, y, w, h). For tests.
     pub fn rect_of(&self, fid: &str) -> Option<(f32, f32, f32, f32)> {
-        self.shared.reg.borrow().items.iter().rev().find(|i| i.fid == fid).map(|i| (i.x, i.y, i.w, i.h))
+        self.shared.reg.borrow().item(fid).map(|i| (i.x, i.y, i.w, i.h))
     }
 
     /// A scrolling area as last reported (stage units), with its content size. For tests.

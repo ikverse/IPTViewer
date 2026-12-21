@@ -55,7 +55,9 @@ pub fn act_of(fid: &str) -> &str {
 
 /// What the controls on screen reported, plus the scroll offsets the engine keeps.
 ///
-/// Controls report themselves when they are created and whenever they move. A report can
+/// Controls report themselves when they are created and whenever they move. They report
+/// where they sit with their scrolling areas unscrolled (`zone` and `hzone` at offset 0), so
+/// scrolling sends nothing; `on_screen` takes the current offsets off. A report can
 /// outlive its control (a screen that was closed), so only the ids the controller handed
 /// out for what is drawn now (`alive`, per scope) count.
 #[derive(Default, Debug)]
@@ -111,10 +113,28 @@ impl Registry {
         self.offsets.get(zid).copied().unwrap_or(0.0)
     }
 
+    /// A report moved to where the control is on screen now: its sideways row's offset
+    /// off x, its scrolling area's off y ("top" and "" never scroll).
+    pub fn on_screen(&self, it: &Item) -> Item {
+        let mut it = it.clone();
+        if !it.hzone.is_empty() {
+            it.x -= self.offset(&it.hzone);
+        }
+        if !it.zone.is_empty() && it.zone != "top" {
+            it.y -= self.offset(&it.zone);
+        }
+        it
+    }
+
+    /// Where a control is on screen now, if it reported.
+    pub fn item(&self, fid: &str) -> Option<Item> {
+        self.items.iter().rev().find(|i| i.fid == fid).map(|i| self.on_screen(i))
+    }
+
     /// The controls of the layers that can take focus now, in reading order
     /// (top to bottom, then left to right), standing in for the mockup's DOM order.
-    pub fn focusables(&self, scopes: &[&str]) -> Vec<&Item> {
-        let mut v: Vec<&Item> = self.items.iter().filter(|i| scopes.contains(&scope_of(&i.fid)) && self.is_alive(&i.fid)).collect();
+    pub fn focusables(&self, scopes: &[&str]) -> Vec<Item> {
+        let mut v: Vec<Item> = self.items.iter().filter(|i| scopes.contains(&scope_of(&i.fid)) && self.is_alive(&i.fid)).map(|i| self.on_screen(i)).collect();
         v.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap().then(a.x.partial_cmp(&b.x).unwrap()));
         v
     }
@@ -167,7 +187,7 @@ impl Registry {
     /// edges; vertical areas keep it `data-m` from theirs; the hero scrolls Home to the top.
     /// Returns true when an offset changed.
     pub fn scroll_into_view(&mut self, fid: &str, in_hero: bool) -> bool {
-        let Some(it) = self.items.iter().find(|i| i.fid == fid).cloned() else { return false };
+        let Some(it) = self.items.iter().find(|i| i.fid == fid).map(|i| self.on_screen(i)) else { return false };
         let mut changed = false;
         if !it.hzone.is_empty() {
             if let Some(z) = self.zones.get(&it.hzone).cloned() {
