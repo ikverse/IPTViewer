@@ -95,14 +95,15 @@ class SavedProviders(private val storage: Storage) {
     }
 
     /**
-     * The list as the IPTViewer account keeps it: name, address and username (the saved
-     * login's, else the one it came with), and the removals. Never a password.
+     * The list as the IPTViewer account keeps it: name, address, username (the saved
+     * login's, else the one it came with) and password (the saved login's, 2026-12-20), and
+     * the removals.
      */
     suspend fun syncList(logins: LoginStore): List<SyncProvider> {
         val out = removed.filter { r -> list.none { it.name.trim() == r.name } }.toMutableList()
         for (p in list) {
             val l = runCatching { logins.load(p.id) }.getOrNull()
-            out += SyncProvider(p.name.trim(), p.server, l?.username ?: p.username, p.at)
+            out += SyncProvider(p.name.trim(), p.server, l?.username ?: p.username, p.at, password = l?.password ?: "")
         }
         return out
     }

@@ -100,6 +100,19 @@ impl Stage {
         self.settle();
     }
 
+    /// Hold a key down: one press, then `repeats` presses the keyboard repeats, then let go.
+    pub fn hold_key(&self, text: &str, repeats: usize) {
+        let t: slint::SharedString = text.into();
+        self.window.dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
+        self.settle();
+        for _ in 0..repeats {
+            self.window.dispatch_event(WindowEvent::KeyPressRepeated { text: t.clone() });
+            self.settle();
+        }
+        self.window.dispatch_event(WindowEvent::KeyReleased { text: t });
+        self.settle();
+    }
+
     /// Press a key while Ctrl is held.
     pub fn ctrl_key(&self, text: &str) {
         let c: slint::SharedString = slint::platform::Key::Control.into();

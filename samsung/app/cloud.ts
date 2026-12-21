@@ -186,29 +186,46 @@ export class Cloud {
     }
   }
 
-  /** The account's providers: new ones join the list ("Enter password"); ones removed on
-   *  another device leave it (their lists stay on this TV); one with no password typed here
-   *  takes the account's address and username. */
+  /** The account's providers: new ones join the list, signed in with the account's password
+   *  (2026-12-20), or with "Enter password" when the account has none; ones removed on
+   *  another device leave it (their lists stay on this TV); a newer login from the account
+   *  replaces this TV's, and one with no password here takes the account's address and
+   *  username. */
   private async applyProviders(list: SyncProvider[]): Promise<void> {
     const ps = this.account.providers;
     const hadNone = !ps.list.length;
     let changed = false;
     for (const r of list) {
+      const password = r.password || "";
+      this.tv.network.hideInErrors([r.username, password].filter((x) => !!x));
       const local = ps.list.filter((p) => p.name.trim() === r.name)[0];
       if (local && r.removed) {
         await this.account.forgetFromAccount(local.id);
         changed = true;
       } else if (local) {
         const login = await this.tv.login.load(local.id).catch(() => undefined);
-        if (!login && r.at > (local.at || 0) && (local.server !== r.server || local.username !== r.username)) {
+        const newer = r.at > (local.at || 0);
+        const differs = !login || login.server !== r.server || login.username !== r.username || login.password !== password;
+        let took = false;
+        if (password && (!login || (newer && differs))) {
+          took = await this.tv.login.save(local.id, { server: r.server, username: r.username, password }).then(() => true, () => false);
+        }
+        if (took) {
+          local.server = r.server;
+          local.username = r.username;
+          local.at = Math.max(local.at || 0, r.at);
+          this.account.loginFromAccount(local.id);
+          changed = true;
+        } else if (!login && newer && (local.server !== r.server || local.username !== r.username)) {
           local.server = r.server;
           local.username = r.username;
           local.at = r.at;
           changed = true;
         }
       } else if (!r.removed) {
-        this.tv.network.hideInErrors([r.username]);
-        ps.list.push({ id: await ps.newId(), name: r.name, server: r.server, lastSynced: null, username: r.username, at: r.at });
+        const id = await ps.newId();
+        if (password) await this.tv.login.save(id, { server: r.server, username: r.username, password }).catch(() => undefined);
+        ps.list.push({ id, name: r.name, server: r.server, lastSynced: null, username: r.username, at: r.at });
         changed = true;
       }
     }

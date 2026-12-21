@@ -52,6 +52,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -252,7 +253,7 @@ class ServicesTest {
     private val extraRoots = mutableListOf<File>()
 
     @Test
-    fun theAccountSyncsProvidersWithoutPasswordsAndTheLists() = runBlocking {
+    fun theAccountSyncsProvidersWithTheirPasswordsAndTheLists() = runBlocking {
         val firebase = FakeFirebase()
         network.server = firebase::answer
 
@@ -269,14 +270,14 @@ class ServicesTest {
         assertEquals("viewer@example.test", a.settingsInfo().syncEmail)
         assertTrue(a.settingsInfo().syncLine, a.settingsInfo().syncLine.startsWith("Last synced"))
         val providers = firebase.docs.entries.first { it.key.endsWith("/sync/providers") }.value.first
-        assertTrue(providers.contains("Home") && providers.contains(HOME.username) && providers.contains(HOME.server))
-        // the provider's password and the account's password are never sent anywhere
-        for ((_, _, body) in network.sent) {
-            assertFalse(body.contains(HOME.password))
+        // the provider's password travels in the providers document (2026-12-20), nowhere else
+        assertTrue(providers.contains("Home") && providers.contains(HOME.username) && providers.contains(HOME.server) && providers.contains(HOME.password))
+        for ((_, url, body) in network.sent) {
+            if (!url.substringBefore("?").endsWith("/sync/providers")) assertFalse(url, body.contains(HOME.password))
         }
         assertTrue(firebase.docs.keys.any { it.contains("/sync/p-") })
 
-        // phone B, a first start: Sign in, then the account brings the provider with only its password to type
+        // phone B, a first start: Sign in, then the account brings the provider, signed in
         val b = otherPhone()
         b.brain.accountEndpoints("http://firebase.example.test")
         assertEquals(Route.SignIn(), b.start())
@@ -284,12 +285,10 @@ class ServicesTest {
         b.cloudIdle()
         val row = b.providers.value.single()
         assertEquals("Home", row.name)
-        assertEquals("Enter password", row.status)
+        assertNotEquals("Enter password", row.status)
         assertEquals(HOME.server, row.address)
         assertEquals(HOME.username, row.username)
-        assertEquals(Route.SignIn(editId = row.id, canGoBack = true, again = true), b.chooseProvider(row.id))
-        assertNull(b.saveProvider(ProviderForm(row.id, row.name, row.address, row.username, HOME.password)))
-        assertEquals(Route.Sync(), b.chooseProvider(row.id))
+        assertEquals("opens with nothing to type", Route.Sync(), b.chooseProvider(row.id))
         assertEquals(SyncState.Done, b.sync(refresh = false).toList().last())
         b.cloudIdle()
         assertTrue("My list came from phone A", b.brain.myList().any { it.id == series.id })

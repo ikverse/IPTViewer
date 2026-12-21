@@ -132,17 +132,19 @@ impl Providers {
         self.removed.push(iptviewer_core::cloud::SyncProvider { name, at, removed: true, ..Default::default() });
     }
 
-    /// The list as the account keeps it: each provider's name, address and username (the
-    /// saved login's, else the one it came with), and the removals. Never a password.
+    /// The list as the account keeps it: each provider's name, address, username (the saved
+    /// login's, else the one it came with) and password (the saved login's, 2026-12-20), and
+    /// the removals.
     pub fn sync_list(&self, secrets: &dyn Secrets) -> Vec<iptviewer_core::cloud::SyncProvider> {
         let mut out: Vec<_> = self.removed.iter().filter(|r| !self.list.iter().any(|p| p.name.trim() == r.name)).cloned().collect();
         for p in &self.list {
-            let username = secrets.load(&provider_entry(&p.id)).map(|l| {
+            let login = secrets.load(&provider_entry(&p.id)).map(|l| {
                 log::add_secret(&l.password);
                 log::add_secret(&l.username);
-                l.username
+                (l.username, l.password)
             });
-            out.push(iptviewer_core::cloud::SyncProvider { name: p.name.trim().to_string(), server: p.server.clone(), username: username.unwrap_or_else(|| p.username.clone()), at: p.at, removed: false });
+            let (username, password) = login.unwrap_or_else(|| (p.username.clone(), String::new()));
+            out.push(iptviewer_core::cloud::SyncProvider { name: p.name.trim().to_string(), server: p.server.clone(), username, password, at: p.at, removed: false });
         }
         out
     }

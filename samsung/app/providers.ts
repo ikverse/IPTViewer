@@ -67,13 +67,14 @@ export class Providers {
     this.removed.push({ name, server: "", username: "", at, removed: true });
   }
 
-  /** The list as the IPTViewer account keeps it: name, address and username (the saved
-   *  login's, else the one it came with), and the removals. Never a password. */
+  /** The list as the IPTViewer account keeps it: name, address, username (the saved login's,
+   *  else the one it came with) and password (the saved login's, 2026-12-20), and the
+   *  removals. */
   async syncList(logins: LoginStore): Promise<SyncProvider[]> {
     const out = this.removed.filter((r) => !this.list.some((p) => p.name.trim() === r.name));
     for (const p of this.list) {
       const l = await logins.load(p.id).catch(() => undefined);
-      out.push({ name: p.name.trim(), server: p.server, username: l ? l.username : p.username || "", at: p.at || 0 });
+      out.push({ name: p.name.trim(), server: p.server, username: l ? l.username : p.username || "", password: l ? l.password : "", at: p.at || 0 });
     }
     return out;
   }

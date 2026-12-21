@@ -210,8 +210,12 @@ private fun Frame(app: AppState) {
                 else -> false
             }
         }.onKeyEvent {
-            // Backspace is Back, as on the PC, when no field took it (the player has its own)
-            if (it.type == KeyEventType.KeyDown && it.key == Key.Backspace && route !is Route.Player) { app.back(); true } else false
+            // Backspace is Back, as on the PC, when no field took it (the player has its own).
+            // Only a fresh press: Backspace held down in Search clears the text and stays there.
+            if (it.type == KeyEventType.KeyDown && it.key == Key.Backspace && route !is Route.Player) {
+                if (route !is Route.Search || it.nativeKeyEvent.repeatCount == 0) app.back()
+                true
+            } else false
         },
     ) {
         val screen: @Composable () -> Unit = { holder.SaveableStateProvider(key) { Screen(route, app) } }

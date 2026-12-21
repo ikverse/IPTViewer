@@ -39,8 +39,8 @@ fn sign_in_and_sync() {
     call(&mut b, "cycleSetting", json!(["audio"]));
     assert_eq!(call(&mut b, "syncPending", json!([]))["ok"], json!(true));
 
-    // the providers (never a password), then the settings; nothing saved yet on the service
-    let mine = json!([{ "name": "Home", "server": "http://home.example", "username": "viewer", "at": 5 }]);
+    // the providers (with their passwords, 2026-12-20), then the settings; nothing saved yet
+    let mine = json!([{ "name": "Home", "server": "http://home.example", "username": "viewer", "password": "s3cret", "at": 5 }]);
     let s = call(&mut b, "syncStart", json!([mine, null]))["ok"].clone();
     assert_eq!(call(&mut b, "syncPending", json!([]))["ok"], json!(false));
     assert!(s["send"]["url"].as_str().unwrap().ends_with("/sync/providers"), "{s}");
@@ -48,7 +48,7 @@ fn sign_in_and_sync() {
     let w = call(&mut b, "syncAnswer", json!([404, "{}", null]))["ok"].clone();
     assert_eq!(w["send"]["method"], json!("PATCH"));
     let body = w["send"]["body"].as_str().unwrap();
-    assert!(body.contains("viewer") && body.contains("home.example") && !body.contains("password"));
+    assert!(body.contains("viewer") && body.contains("home.example") && body.contains("s3cret"));
     let g = call(&mut b, "syncAnswer", json!([200, r#"{"updateTime":"T1"}"#, null]))["ok"].clone();
     assert!(g["send"]["url"].as_str().unwrap().ends_with("/sync/settings"));
     let w = call(&mut b, "syncAnswer", json!([404, "{}", null]))["ok"].clone();
@@ -56,9 +56,10 @@ fn sign_in_and_sync() {
     let d = call(&mut b, "syncAnswer", json!([200, r#"{"updateTime":"T2"}"#, null]));
     assert_eq!(d["ok"]["done"]["ok"], json!(true), "{d}");
     assert_eq!(d["ok"]["done"]["providers"][0]["name"], json!("Home"));
+    assert_eq!(d["ok"]["done"]["providers"][0]["password"], json!("s3cret"), "the password comes back to the device");
 
     // another device added a provider and changed a setting: both arrive (the settings to save)
-    let theirs = cloud::providers_write(&[cloud::SyncProvider { name: "Cabin".into(), server: "http://cabin.example".into(), username: "v2".into(), at: 9, removed: false }]);
+    let theirs = cloud::providers_write(&[cloud::SyncProvider { name: "Cabin".into(), server: "http://cabin.example".into(), username: "v2".into(), at: 9, removed: false, ..Default::default() }]);
     call(&mut b, "syncStart", json!([mine, null]));
     let w = call(&mut b, "syncAnswer", json!([200, doc(&theirs, "T3"), null]))["ok"].clone();
     assert_eq!(w["send"]["method"], json!("PATCH"), "Home is new to the service: saved");

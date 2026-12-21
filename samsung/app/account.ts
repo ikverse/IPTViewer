@@ -350,6 +350,13 @@ export class Account {
     this.onEdited();
   }
 
+  /** A login came from the IPTViewer account (2026-12-20): ask the provider about its
+   *  account again. */
+  loginFromAccount(id: string): void {
+    this.statuses.delete(id);
+    this.checking.delete(id);
+  }
+
   /** Removed on another device: its entry and login go; its lists stay on this TV. */
   forgetFromAccount(id: string): Promise<void> {
     return this.drop(id, true);

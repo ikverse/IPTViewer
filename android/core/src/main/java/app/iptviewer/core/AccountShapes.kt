@@ -31,8 +31,9 @@ data class SyncAccount(val uid: String = "", val email: String = "", val refresh
 }
 
 /**
- * A provider as the account keeps it: never a password. [at]: Unix milliseconds of its last
- * change; [removed]: it was removed (or renamed away from) at [at].
+ * A provider as the account keeps it, its [password] too (2026-12-20; "" when this device has
+ * none). [at]: Unix milliseconds of its last change; [removed]: it was removed (or renamed
+ * away from) at [at]. Never logged: [toString] leaves the login out.
  */
 @Serializable
 data class SyncProvider(
@@ -41,7 +42,10 @@ data class SyncProvider(
     val username: String = "",
     val at: Long = 0,
     val removed: Boolean = false,
-)
+    val password: String = "",
+) {
+    override fun toString(): String = "SyncProvider($name, at=$at, removed=$removed)"
+}
 
 /** Signed in ([account] to save), the reset email sent ([note]), or the words to show ([error]). */
 @Serializable

@@ -386,24 +386,43 @@ pub fn doc_data(text: &str) -> SyncData {
 
 // ------------------------------------------------------------------ the providers document
 
-/// The document listing the providers (2026-12-19): name, address and username, never a
-/// password, so a new device can get them and ask only for each password.
+/// The document listing the providers: name, address and username (2026-12-19), and the
+/// password (2026-12-20, at the user's request), so a new device signs in to each provider
+/// with nothing to type.
 pub const PROVIDERS_DOC: &str = "providers";
 pub const PROVIDERS_FORMAT: &str = "IPTViewer providers";
 
 /// One provider as the account keeps it; `removed`: it was removed at `at`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncProvider {
     pub name: String,
     #[serde(default)]
     pub server: String,
     #[serde(default)]
     pub username: String,
-    /// Unix milliseconds of the last change (added, edited or removed)
+    /// The provider's password; empty when this device has none (or the entry came from an
+    /// app from before passwords synced). A changed password moves `at`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub password: String,
+    /// Unix milliseconds of the last change (added, edited, password changed, or removed)
     #[serde(default)]
     pub at: i64,
     #[serde(default)]
     pub removed: bool,
+}
+
+// Never printed with its password.
+impl std::fmt::Debug for SyncProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncProvider")
+            .field("name", &self.name)
+            .field("server", &self.server)
+            .field("username", &self.username)
+            .field("password", &if self.password.is_empty() { "" } else { "***" })
+            .field("at", &self.at)
+            .field("removed", &self.removed)
+            .finish()
+    }
 }
 
 /// The providers' text.
@@ -431,6 +450,7 @@ fn providers_normal(list: Vec<SyncProvider>) -> Vec<SyncProvider> {
         if p.removed {
             p.server.clear();
             p.username.clear();
+            p.password.clear();
         }
         match out.iter_mut().find(|q| q.name == p.name) {
             Some(q) => {
@@ -445,9 +465,16 @@ fn providers_normal(list: Vec<SyncProvider>) -> Vec<SyncProvider> {
     out
 }
 
-/// `a` wins over `b`: later, or (same time) by a fixed rule, so both sides agree.
+/// `a` wins over `b`: later, or (same time) the one with a password, so an app from before
+/// passwords synced cannot wipe one; then by a fixed rule, so both sides agree.
 fn newer_provider(a: &SyncProvider, b: &SyncProvider) -> bool {
-    a.at > b.at || (a.at == b.at && format!("{a:?}") > format!("{b:?}"))
+    if a.at != b.at {
+        return a.at > b.at;
+    }
+    if a.password.is_empty() != b.password.is_empty() {
+        return !a.password.is_empty();
+    }
+    (format!("{a:?}"), &a.password) > (format!("{b:?}"), &b.password)
 }
 
 /// Joins two providers lists: per name, the newest change wins (a removal too).
@@ -736,7 +763,12 @@ mod tests {
     }
 
     fn prov(name: &str, server: &str, at: i64, removed: bool) -> SyncProvider {
-        SyncProvider { name: name.into(), server: server.into(), username: "viewer".into(), at, removed }
+        SyncProvider { name: name.into(), server: server.into(), username: "viewer".into(), at, removed, ..Default::default() }
+    }
+
+    fn with_pw(mut p: SyncProvider, pw: &str) -> SyncProvider {
+        p.password = pw.into();
+        p
     }
 
     #[test]
@@ -747,9 +779,38 @@ mod tests {
         assert_eq!(m, providers_merge(&b, &a), "the same both ways");
         assert_eq!(m.iter().map(|p| (p.name.as_str(), p.server.as_str(), p.removed)).collect::<Vec<_>>(), [("Cabin", "http://c.example", false), ("Flat", "", true), ("Home", "http://b.example", false)]);
         let text = providers_write(&m);
-        assert!(!text.contains("password"));
+        assert!(!text.contains("password"), "no password field when none is known");
         assert_eq!(providers_read(&text), m);
         assert!(providers_read("{}").is_empty());
+    }
+
+    /// Passwords sync with the providers (2026-12-20).
+    #[test]
+    fn providers_carry_their_passwords() {
+        // the newest change wins, its password with it
+        let a = vec![with_pw(prov("Home", "http://a.example", 10, false), "old")];
+        let b = vec![with_pw(prov("Home", "http://a.example", 20, false), "new")];
+        let m = providers_merge(&a, &b);
+        assert_eq!(m, providers_merge(&b, &a));
+        assert_eq!(m[0].password, "new");
+        // the password goes into the text and comes back
+        let text = providers_write(&m);
+        assert!(text.contains("\"password\":\"new\""));
+        assert_eq!(providers_read(&text), m);
+        // at the same time, the copy with a password wins (an app from before passwords synced)
+        let bare = vec![prov("Home", "http://a.example", 20, false)];
+        assert_eq!(providers_merge(&bare, &b)[0].password, "new");
+        assert_eq!(providers_merge(&b, &bare)[0].password, "new");
+        // two passwords at the same time: both sides agree
+        let c = vec![with_pw(prov("Home", "http://a.example", 20, false), "other")];
+        assert_eq!(providers_merge(&b, &c), providers_merge(&c, &b));
+        // a removal clears it
+        let gone = vec![prov("Home", "", 30, true)];
+        let m = providers_merge(&b, &gone);
+        assert!(m[0].removed && m[0].password.is_empty());
+        assert!(!providers_write(&m).contains("new"));
+        // never printed
+        assert!(!format!("{:?}", b[0]).contains("new"));
     }
 
     fn doc_answer(text: &str, at: &str) -> String {

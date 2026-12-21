@@ -731,6 +731,8 @@ impl App {
     /// provider) and open that provider; a new one joins the saved list now.
     fn keep_login(&mut self, l: Login) {
         let Some(id) = self.signing.take() else { return };
+        // a new username or password is a change the account syncs (2026-12-20)
+        let login_changed = self.secrets.load(&provider_entry(&id)).is_none_or(|old| old.username != l.username || old.password != l.password);
         if let Err(e) = self.secrets.save(&provider_entry(&id), &l) {
             log::line(&e);
         }
@@ -740,7 +742,7 @@ impl App {
             self.providers.list.push(Provider { id: id.clone(), name, server: l.server.clone(), last_synced: None, username: String::new(), at: now });
         } else if let Some(p) = self.providers.get_mut(&id) {
             let old = p.name.trim().to_string();
-            let changed = old != name || p.server != l.server;
+            let changed = old != name || p.server != l.server || login_changed;
             p.name = name.clone();
             p.server = l.server.clone();
             if changed {
@@ -998,13 +1000,17 @@ impl App {
         }
     }
 
-    /// The account's providers (merged, newest change first): new ones join the list with
-    /// "Enter password"; ones removed on another device leave it (their folder stays); one
-    /// with no password typed here takes the account's address and username.
+    /// The account's providers (merged, newest change first): new ones join the list, signed
+    /// in with the account's password (2026-12-20), or with "Enter password" when the account
+    /// has none; ones removed on another device leave it (their folder stays); a newer login
+    /// from the account replaces this PC's, and one with no password here takes the
+    /// account's address and username.
     fn apply_providers(&mut self, list: Vec<SyncProvider>) {
         let had_none = self.providers.list.is_empty();
         let mut changed = false;
         for r in &list {
+            log::add_secret(&r.username);
+            log::add_secret(&r.password);
             let local = self.providers.list.iter().find(|p| p.name.trim() == r.name).map(|p| p.id.clone());
             match (local, r.removed) {
                 (Some(id), true) => {
@@ -1013,20 +1019,41 @@ impl App {
                     changed = true;
                 }
                 (Some(id), false) => {
-                    let no_login = self.secrets.load(&provider_entry(&id)).is_none();
+                    let saved = self.secrets.load(&provider_entry(&id));
+                    let Some(p) = self.providers.get(&id) else { continue };
+                    let newer = r.at > p.at;
+                    let take_login = !r.password.is_empty()
+                        && match &saved {
+                            None => true,
+                            Some(l) => newer && (l.server != r.server || l.username != r.username || l.password != r.password),
+                        };
+                    if take_login {
+                        let l = Login { server: r.server.clone(), username: r.username.clone(), password: r.password.clone() };
+                        if let Err(e) = self.secrets.save(&provider_entry(&id), &l) {
+                            log::line(&e);
+                            continue;
+                        }
+                        log::line(&format!("provider {id}: login from the IPTViewer account"));
+                    }
                     if let Some(p) = self.providers.get_mut(&id) {
-                        if no_login && r.at > p.at && (p.server != r.server || p.username != r.username) {
+                        if take_login || (saved.is_none() && newer && (p.server != r.server || p.username != r.username)) {
                             p.server = r.server.clone();
                             p.username = r.username.clone();
-                            p.at = r.at;
+                            p.at = p.at.max(r.at);
                             self.statuses.remove(&id);
+                            self.checking.remove(&id);
                             changed = true;
                         }
                     }
                 }
                 (None, false) => {
                     let id = self.providers.new_id(&self.root);
-                    log::add_secret(&r.username);
+                    if !r.password.is_empty() {
+                        let l = Login { server: r.server.clone(), username: r.username.clone(), password: r.password.clone() };
+                        if let Err(e) = self.secrets.save(&provider_entry(&id), &l) {
+                            log::line(&e);
+                        }
+                    }
                     log::line(&format!("provider {id} came from the IPTViewer account"));
                     self.providers.list.push(Provider { id, name: r.name.clone(), server: r.server.clone(), last_synced: None, username: r.username.clone(), at: r.at });
                     changed = true;

@@ -141,7 +141,17 @@ class RealServices(
     private val cloud = Cloud(inner, network, logins, saved, scope, object : CloudHost {
         override fun openName(): String? = current?.let { saved.get(it)?.name?.trim() }
         override suspend fun forgetFromAccount(id: String) = drop(id, keepData = true)
-        override suspend fun providersChanged(firstStart: Boolean) = publish()
+        override suspend fun providersChanged(firstStart: Boolean) {
+            publish()
+            // a login that came from the account (2026-12-20): ask that provider about its account
+            scope.launch {
+                for (p in saved.list.toList()) {
+                    if (p.id == current || synchronized(statuses) { statuses.containsKey(p.id) || checking.containsKey(p.id) }) continue
+                    val l = runCatching { logins.load(p.id) }.getOrNull() ?: continue
+                    checkStatus(p.id, l)
+                }
+            }
+        }
         override fun libraryChanged() {
             noticeFlow.tryEmit(Notice.CatalogueChanged)
         }

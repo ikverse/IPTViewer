@@ -132,7 +132,8 @@ export global Api {
     in-out property <string> account-email;
     in-out property <string> account-password;
     // keys arrive here first: text as Slint gives it (special keys are private-use chars)
-    callback key(/* text */ string, /* ctrl */ bool, /* alt */ bool, /* shift */ bool, /* meta */ bool) -> bool;
+    // repeat: the key is held down and this press is the keyboard repeating it
+    callback key(/* text */ string, /* ctrl */ bool, /* alt */ bool, /* shift */ bool, /* meta */ bool, /* repeat */ bool) -> bool;
     callback pointer-moved();
     // the player: a click on the video (not on its bars or buttons), and a press on the top bar
     // or the bottom panel (the keys then move between the controls)

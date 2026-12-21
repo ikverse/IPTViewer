@@ -46,6 +46,7 @@ Marks: ✅ done · 🔨 being built · ⬜ not yet · — not on this device (re
 | Smart search, English and Arabic words as filters, typo tolerance | brain | ✅ | ⬜ | ✅ | Shared test cases |
 | On-screen English/Arabic keyboard | screens | ✅ | ⬜ | — | Not on Android, by the user's choice, 2026-12-18: the device's own keyboard everywhere (phone, tablet, foldable) |
 | Search results show posters and channel logos (2026-12-15) | screens | ✅ | ⬜ | ✅ | |
+| Backspace held down in Search (2026-12-20): only clears the text and stays in Search; a fresh Backspace with nothing typed goes back | screens | ✅ | — | ✅ | **Not in the mockup**. Android: with a keyboard attached. Samsung types with the on-screen keys only |
 | Voice search | device | — | ⬜ | ⬜ | Remote microphone where offered. Android: comes with Google TV |
 | **Player** | | | | | |
 | Play live, movies, episodes; Back at the top | screens + device | ✅ | ⬜ | ✅ | |
@@ -71,7 +72,7 @@ Marks: ✅ done · 🔨 being built · ⬜ not yet · — not on this device (re
 | Clear watch history, clear skip marks | brain + screens | ✅ | ⬜ | ✅ | |
 | Settings › Matches on/off (2026-12-18): on by default; off means no schedule or logo downloads and no Matches in Live TV; turning it on downloads the schedule straight away | brain + screens | ✅ | ✅ | ✅ | **Not in the mockup**. Design: `docs/matches.md` |
 | Export / Import settings file | brain + device | ✅ | ⬜ | ✅ | Samsung: USB stick, if allowed. Android: the system file picker |
-| Account and sync (2026-12-19): an IPTViewer account (email and password, Firebase) syncs My list, favourite channels, watch history and positions, skip marks and settings across the person's devices; Settings › Account: Sync across devices, Signed in as, Last synced, Sync now, Sign out of sync. The providers' names, addresses and usernames sync too: on a first start, "Sign in to your IPTViewer account" under Sign in brings them, each marked "Enter password", and only the password is typed | brain + screens + device | ✅ | ✅ | ✅ | **Not in the mockup**. The IPTV password is never synced. Design: `docs/account-sync.md` |
+| Account and sync (2026-12-19): an IPTViewer account (email and password, Firebase) syncs My list, favourite channels, watch history and positions, skip marks and settings across the person's devices; Settings › Account: Sync across devices, Signed in as, Last synced, Sync now, Sign out of sync. The providers sync too, with their names, addresses, usernames and (2026-12-20) passwords: on a first start, "Sign in to your IPTViewer account" under Sign in brings them already signed in, and nothing is typed | brain + screens + device | ✅ | ✅ | ✅ | **Not in the mockup**. The IPTV password synced from 2026-12-20 at the user's request (before, it was typed on each device); a provider saved by an older app without its password still shows "Enter password". Design: `docs/account-sync.md` |
 | **Device only** | | | | | |
 | Own window buttons, drag, resize, any window shape | device | ✅ | — | — | PC only |
 | Mouse: hover arrows, wheel, drag, click video, right-click Paste | device | ✅ | — | ✅ | PC. Android (2026-12-18): hover arrows on rows, the wheel, hover highlighting with the tile buttons, a click on the video shows and hides the controls (moving the mouse over it shows them), right-click Paste in fields |

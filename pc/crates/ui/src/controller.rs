@@ -1026,7 +1026,7 @@ impl Controller {
 
     // ------------------------------------------------------------------ keys
     /// The keydown handler. Returns true when the key was used.
-    pub fn key(&mut self, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+    pub fn key(&mut self, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool, repeat: bool) -> bool {
         use slint::platform::Key;
         let k = |key: Key| -> String { SharedString::from(key).to_string() };
         if text == k(Key::Escape) && self.leave_full_screen() {
@@ -1077,6 +1077,8 @@ impl Controller {
         if text == k(Key::Backspace) {
             if typing && !self.q.is_empty() {
                 self.act("key:del".into());
+            } else if typing && repeat {
+                // Backspace held down: it only clears the text, the repeats never leave Search
             } else {
                 self.back();
             }

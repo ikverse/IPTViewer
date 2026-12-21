@@ -773,8 +773,8 @@ export interface Brain {
   accountSet(account: SyncAccount | null): Promise<void>;
   /** Something to sync changed since the last sync started. */
   syncPending(): Promise<boolean>;
-  /** Starts a sync of the providers (never a password), the settings and the open
-   *  provider's lists (`open`: its name, or null). */
+  /** Starts a sync of the providers (with their passwords, 2026-12-20), the settings and the
+   *  open provider's lists (`open`: its name, or null). */
   syncStart(providers: SyncProvider[], open: string | null): Promise<SyncStep>;
   /** The answer to the last sync request (`open`: the provider open now). */
   syncAnswer(status: number, body: string, open: string | null): Promise<SyncStep>;
@@ -796,11 +796,13 @@ export interface SyncAccount {
   refresh: string;
 }
 
-/** A provider as the account keeps it. `at`: Unix milliseconds of its last change. */
+/** A provider as the account keeps it. `at`: Unix milliseconds of its last change.
+ *  `password` (2026-12-20): absent or "" when the device has none. Never logged. */
 export interface SyncProvider {
   name: string;
   server: string;
   username: string;
+  password?: string;
   at: number;
   removed?: boolean;
 }

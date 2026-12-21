@@ -52,7 +52,7 @@ fn walk_through_the_screens() {
     detail(&t);
     search(&t);
     menu_and_settings(&t);
-    // the account screen (2026-12-19): early, while the steps after detail_back fail for a reason of their own
+    // the account screen (2026-12-19)
     account_screen(&t);
     player(&t);
     esc_in_full_screen(&t);
@@ -298,7 +298,12 @@ fn search(t: &T) {
     *t.stage.clipboard.borrow_mut() = "nile\nsecond line".into();
     t.stage.ctrl_key("v");
     assert_eq!(t.vm().get_query(), "nile");
+    // Backspace held down clears the text and stays in Search
     t.act("key:clear");
+    t.stage.type_text("nile");
+    t.stage.hold_key(&k(Key::Backspace), 10);
+    assert_eq!(t.vm().get_query(), "");
+    assert!(t.focus().starts_with("search/"), "held Backspace only clears the text");
     t.press(Key::Backspace); // nothing typed: Back
     assert!(!t.focus().starts_with("search/"), "Backspace with nothing typed goes back");
 }
@@ -701,6 +706,11 @@ fn offline_bar(t: &T) {
 
 /// The first poster drawn wholly inside a scrolling area (and on the stage), other than `not`.
 fn poster_in_view(t: &T, zid: &str, fids: &[String], not: &str) -> String {
+    try_poster_in_view(t, zid, fids, not).unwrap_or_else(|| panic!("no poster in view in {zid}"))
+}
+
+/// As [`poster_in_view`], or None when no poster shows whole.
+fn try_poster_in_view(t: &T, zid: &str, fids: &[String], not: &str) -> Option<String> {
     let (zx, zy, zw, zh) = t.app.zone_rect(zid).unwrap();
     fids.iter()
         .find(|f| {
@@ -708,7 +718,6 @@ fn poster_in_view(t: &T, zid: &str, fids: &[String], not: &str) -> String {
                 && t.app.rect_of(f).is_some_and(|(x, y, w, h)| x >= zx.max(0.0) && y >= zy && x + w <= (zx + zw).min(1920.0) && y + h <= zy + zh)
         })
         .cloned()
-        .unwrap_or_else(|| panic!("no poster in view in {zid}"))
 }
 
 fn click_fid(t: &T, fid: &str) {
@@ -788,19 +797,25 @@ fn detail_back(t: &T) {
     assert_eq!(t.vm().get_lib_filters().row_data(0).unwrap().label.to_string(), filter);
     t.act("fclear:movies");
 
-    // Home: scrolled down, a poster clicked, Back
+    // Home: scrolled down, a poster clicked, Back. Scrolled a tick at a time until a poster
+    // shows whole: Continue watching from the steps before pushes the poster rows down.
     t.act("go:home");
     let (hx, hy, hw, hh) = t.app.zone_rect("home/main").unwrap();
-    for _ in 0..4 {
+    let home = || t.vm().get_rows().iter().flat_map(|r| r.posters.iter().map(|p| p.fid.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    for _ in 0..12 {
         t.stage.wheel(hx + hw / 2.0, hy + hh / 2.0, -120.0);
+        if try_poster_in_view(t, "home/main", &home(), "").is_some() {
+            break;
+        }
     }
     let off = t.app.offset_of("home/main");
     assert!(off > 0.0, "Home scrolled");
-    let home = t.vm().get_rows().iter().flat_map(|r| r.posters.iter().map(|p| p.fid.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>();
-    let picked = poster_in_view(t, "home/main", &home, "");
+    let picked = poster_in_view(t, "home/main", &home(), "");
     click_fid(t, &picked);
     assert_eq!(t.vm().get_screen(), "detail");
-    click_fid(t, "detail/back");
+    // Back from the keyboard: a mouse left resting where the page's Back button was would be
+    // over a Continue watching tile on Home, and a resting mouse takes the highlight
+    t.press(Key::Backspace);
     assert_eq!(t.vm().get_screen(), "home");
     assert_eq!(t.focus(), picked, "Back on Home lands on the clicked poster");
     assert_eq!(t.app.offset_of("home/main"), off, "and Home is scrolled as it was");

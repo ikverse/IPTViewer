@@ -99,7 +99,7 @@ impl Screens {
 
     /// Press a key, as the keyboard would (`text` as Slint names keys).
     pub fn key(&self, text: &str) -> bool {
-        self.with(|c| c.key(text, false, false, false, false))
+        self.with(|c| c.key(text, false, false, false, false, false))
     }
 
     /// Press the focused control's action, or any action ("go:live", "play:st3").
@@ -206,10 +206,10 @@ fn wire(w: &AppWindow, sh: &Rc<Shared>) {
     });
     let api = w.global::<Api>();
     let s = Rc::downgrade(sh);
-    api.on_key(move |text, ctrl, alt, shift, meta| {
+    api.on_key(move |text, ctrl, alt, shift, meta, repeat| {
         let Some(s) = s.upgrade() else { return false };
         let r = match s.ctrl.try_borrow_mut() {
-            Ok(mut c) => c.key(&text, ctrl, alt, shift, meta),
+            Ok(mut c) => c.key(&text, ctrl, alt, shift, meta, repeat),
             Err(_) => false,
         };
         s.pump();

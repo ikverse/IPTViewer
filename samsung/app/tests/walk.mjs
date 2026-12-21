@@ -714,8 +714,9 @@ if (want("account")) await section("IPTViewer account: create, then a new TV get
   check("created and back on Settings", await until(async () => (await screen()) === "settings" && /Signed in as/.test(await text("#settings")), 8000), await text("#settings .slist"));
   check("the first sync ends", await until(async () => /Last synced/.test(await text("#settings")), 10000), (await text("#settings")).slice(0, 300));
   const ps = providersDoc();
-  check("the account keeps the provider: name, address and username", ps.length === 1 && ps[0].name === LOGIN.name && ps[0].server === LOGIN.server && ps[0].username === LOGIN.user, JSON.stringify(ps));
-  check("no IPTV or account password was sent", !fire.requests.some((r) => r.path.indexOf("/sync/") >= 0 && (r.body.indexOf(LOGIN.pass) >= 0 || r.body.indexOf(ACCOUNT.pass) >= 0)));
+  check("the account keeps the provider: name, address, username and password", ps.length === 1 && ps[0].name === LOGIN.name && ps[0].server === LOGIN.server && ps[0].username === LOGIN.user && ps[0].password === LOGIN.pass, JSON.stringify(ps.map((p) => p.name)));
+  check("the account password is never sent to the documents", !fire.requests.some((r) => r.path.indexOf("/sync/") >= 0 && r.body.indexOf(ACCOUNT.pass) >= 0));
+  check("the IPTV password only in the providers document", !fire.requests.some((r) => r.path.indexOf("/sync/") >= 0 && !r.path.split("?")[0].endsWith("/providers") && r.body.indexOf(LOGIN.pass) >= 0));
   check("the passwords are nowhere on the page", !(await ev(`document.documentElement.outerHTML.indexOf(${JSON.stringify(ACCOUNT.pass)})>=0||document.documentElement.outerHTML.indexOf(${JSON.stringify(LOGIN.pass)})>=0`)));
 
   // ---- another TV, first start
@@ -728,18 +729,11 @@ if (want("account")) await section("IPTViewer account: create, then a new TV get
   check("the account screen opens from Sign in", await until(async () => (await screen()) === "account", 3000));
   await shot("account-screen");
   await typeAccount("Sign in");
-  check("the account's providers appear", await until(async () => (await screen()) === "providers" && /Enter password/.test(await text("#providers")), 10000), await text("#providers"));
+  check("the account's providers appear, signed in", await until(async () => (await screen()) === "providers" && (await text("#providers")).indexOf(LOGIN.name) >= 0 && !/Enter password/.test(await text("#providers")), 10000), await text("#providers"));
+  await shot("account-providers");
   await pressUntil("down", () => activeIn("#providers .pcard"), 4);
   await key("ok");
-  check("Sign in, the provider filled in", await until(async () => (await screen()) === "signin", 4000));
-  const vals = await ev(`[...document.querySelectorAll('#signin input')].map(x=>x.value)`);
-  check("name, address and username are filled in; the password is empty", JSON.stringify(vals) === JSON.stringify([LOGIN.name, LOGIN.server, LOGIN.user, ""]), JSON.stringify(vals));
-  check("the cursor waits on the password", await ev(`document.activeElement && document.activeElement.type==='password'`));
-  await shot("account-provider-sign-in");
-  await ev(`document.querySelectorAll('#signin input')[3].value=${JSON.stringify(LOGIN.pass)}`);
-  await pressUntil("down", async () => (await active()) === "Sign in", 6);
-  await key("ok");
-  check("then the sync and Home", await until(async () => (await screen()) === "home", 20000), await screen());
+  check("then the sync and Home, with nothing typed", await until(async () => (await screen()) === "home", 20000), await screen());
 });
 
 console.log(`\n${passed} passed, ${failed} failed. Pictures: ${SHOTS}`);

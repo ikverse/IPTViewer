@@ -12,7 +12,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use iptviewer_app::secrets::ACCOUNT_ENTRY;
+use iptviewer_app::secrets::{Secrets, ACCOUNT_ENTRY};
 use iptviewer_core::cloud::{self, Endpoints};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
@@ -250,20 +250,21 @@ fn two_pcs_sync_through_the_account() {
     t.until("My list saved", |_| fire.doc(&home_doc).is_some_and(|d| d.favourites.len() == 1));
     t.until("the setting saved", |_| fire.doc(cloud::SETTINGS_DOC).is_some_and(|d| d.settings.iter().any(|s| s.key == "audio" && s.value == audio)));
     assert!(fire.doc(&home_doc).unwrap().settings.is_empty(), "settings live in their own document");
-    // never the IPTV password; the username and address only in the providers document
+    // the IPTV login (address, username and, since 2026-12-20, the password) only in the
+    // providers document, and never in an address
     for (_, path, body) in &fire.st.lock().unwrap().requests {
-        assert!(!body.contains(PASS) && !path.contains(PASS), "the IPTV password was sent to the account service");
+        assert!(!path.contains(PASS), "the IPTV password in an address");
         if !path.contains("/sync/providers") {
-            for bad in [USER, "127.0.0.1:"] {
+            for bad in [PASS, USER, "127.0.0.1:"] {
                 assert!(!body.contains(bad) && !path.contains(bad), "{bad} sent outside the providers document");
             }
         }
     }
     let provs = fire.st.lock().unwrap().docs.iter().find(|(k, _)| k.1 == cloud::PROVIDERS_DOC).map(|(_, d)| cloud::providers_read(&d.0)).expect("the providers document");
-    assert_eq!(provs.iter().map(|p| (p.name.as_str(), p.server.as_str(), p.username.as_str())).collect::<Vec<_>>(), [("Home", address.as_str(), USER)]);
+    assert_eq!(provs.iter().map(|p| (p.name.as_str(), p.server.as_str(), p.username.as_str(), p.password.as_str())).collect::<Vec<_>>(), [("Home", address.as_str(), USER, PASS)]);
 
     // ---------------------------------------------------------- a new PC, first start
-    // Sign in offers the account; its providers come with it, and only the password is typed
+    // Sign in offers the account; its providers come with it, signed in with their passwords
     let (a3, ep3, m3) = (address.clone(), fire.endpoints(), m.clone());
     std::thread::spawn(move || {
         CLOUD_AT.with(|c| *c.borrow_mut() = Some(ep3));
@@ -276,17 +277,14 @@ fn two_pcs_sync_through_the_account() {
         type_account(&mut t, EMAIL, ACCOUNT_PASS, "acsignin");
         t.until("the account's providers", |t| t.app.screen() == "providers" && t.vm().get_provider_rows().row_count() == 1);
         let row = t.vm().get_provider_rows().row_data(0).unwrap();
-        assert_eq!((row.name.as_str(), row.status.as_str()), ("Home", "Enter password"));
-        assert!(secrets.entries().iter().all(|k| !k.starts_with("IPTViewer/provider")), "no provider login saved yet");
+        assert_eq!(row.name.as_str(), "Home");
+        assert_ne!(row.status.as_str(), "Enter password", "the password came with the provider");
+        let saved = secrets.entries().into_iter().find(|k| k.starts_with("IPTViewer/provider")).expect("the provider's login saved");
+        let l = secrets.load(&saved).unwrap();
+        assert_eq!((l.server.as_str(), l.username.as_str(), l.password.as_str()), (a3.as_str(), USER, PASS));
         let act = row.fid.split_once('/').map(|x| x.1.to_string()).unwrap_or_default();
         t.act(&act);
-        assert_eq!(t.app.screen(), "login");
-        let api = api(&t);
-        assert_eq!((api.get_login_name().as_str(), api.get_login_address().as_str(), api.get_login_username().as_str(), api.get_login_password().as_str()), ("Home", a3.as_str(), USER, ""));
-        assert_eq!(t.app.screens.with(|c| c.focused.clone()), "login/lg-pass", "the cursor waits on the password");
-        api.set_login_password(PASS.into());
-        t.act("signin");
-        t.until("Home", |t| t.app.screen() == "home" && !t.app.busy());
+        t.until("Home, with nothing typed", |t| t.app.screen() == "home" && !t.app.busy());
         t.until("My list from the account", |t| t.app.screens.with(|c| c.lib.my_list()) == vec![m3.clone()]);
         assert_no_account_secrets(&t);
     })

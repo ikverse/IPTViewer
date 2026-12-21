@@ -8,7 +8,7 @@ Samsung TV and Android have it, and all three send exactly the same documents.
 
 | Syncs | Never syncs |
 |---|---|
-| The providers: name, address and username (2026-12-19, at the user's request) | The IPTV provider's password |
+| The providers: name, address and username (2026-12-19), and the IPTV password (2026-12-20), at the user's request | |
 | My list (movies and series) | |
 | Favourite channels | The catalogue (each device downloads it from the provider) |
 | Watch positions, Continue watching, the last episode of each series | Posters, frames, team logos |
@@ -16,15 +16,22 @@ Samsung TV and Android have it, and all three send exactly the same documents.
 | Settings (text size, Matches, skip intro automatically, audio, subtitles) | |
 | Removals: a title taken off My list, a position or a history cleared, marks cleared | |
 
-The IPTV password is typed once on each device and stays in that device's own safe store.
+Since 2026-12-20, at the user's request, the IPTV password syncs too: it is typed on one
+device and every other device gets it, into its own safe store (Windows' credential store,
+the Android Keystore, the TV's login storage). In the account it is plain text inside the
+providers document, protected by the Firestore rule (only the signed-in account reads it)
+and by Google's own encryption of stored data; the owner of the Firebase project can see it
+in the console. It is never in an address or a log, and never in any other document.
 
 ## First start
 
 Sign in has a second button under the form, "Sign in to your IPTViewer account", while the
 device has no provider and no account. After signing in, the account's providers join the
-list, each marked "Enter password", and the providers screen shows. Opening one shows Sign in
-filled in with its name, address and username, and the cursor in the password. Once the
-provider accepts it, the provider opens.
+list, already signed in with their passwords, and the providers screen shows. Opening one
+opens it, with nothing to type. A provider whose password the account does not have (saved
+by an app from before 2026-12-20, and not changed since) is marked "Enter password":
+opening it shows Sign in filled in with its name, address and username, and the cursor in
+the password.
 
 ## The service
 
@@ -51,10 +58,13 @@ Under `users/{uid}/sync/`. Each document has one text field, `data`, holding the
 text (`core/src/sync.rs`, format "IPTViewer sync", version 1):
 
 - `providers`: format "IPTViewer providers". One entry per provider: name, address,
-  username, the time of its last change, and whether it was removed. Never a password.
-  The newest entry per name wins. A provider removed (or renamed away from) on one device
-  leaves the list on the others; its lists stay on those devices. A provider with no
-  password typed on a device takes a newer address or username from the account.
+  username, password (2026-12-20; left out when the device has none), the time of its last
+  change, and whether it was removed. A new username or password is a change. The newest
+  entry per name wins; at the same time, the entry with a password wins, so an app from
+  before passwords synced cannot wipe one. A removal clears the password. A provider
+  removed (or renamed away from) on one device leaves the list on the others; its lists
+  stay on those devices. A newer login from the account replaces a device's saved one; a
+  provider with no password on a device takes a newer address or username.
 - `settings`: the shared settings only.
 - `p-<16 hex>`: one per provider, named by a short hash of the **provider's name**
   (`cloud::provider_doc`). It holds that provider's lists, positions, marks and removals.
@@ -165,7 +175,9 @@ One sync runs at a time. A request made while one runs starts another when it en
   - My list, a removal and a setting travelling between the two PCs;
   - a save another device overtook;
   - Sign out of sync;
-  - no password or pass in anything shown or logged.
+  - no account password or pass in anything shown or logged;
+  - the IPTV password only in the providers document, and a new PC getting the provider
+    signed in (2026-12-20).
 
   Tests never reach the real project.
 - `pc/crates/ui/tests/focus.rs` › `account_screen`: the keys, the checks, Back, and the
@@ -173,7 +185,8 @@ One sync runs at a time. A request made while one runs starts another when it en
 - `core-brain/tests/account.rs` and `samsung/core-wasm/tests/brain.mjs`: the brain's
   account calls.
 - `samsung/app/tests/walk.mjs account`: the TV app against a made-up Firebase: the first
-  start, the account screen, the provider filled in with only its password to type.
-- Android `ServicesTest` › `theAccountSyncsProvidersWithoutPasswordsAndTheLists`: two
-  phones against a made-up Firebase; the provider arrives as "Enter password", My list
-  follows, and no provider password is ever sent.
+  start, the account screen, the provider arriving signed in, and its password only in the
+  providers document.
+- Android `ServicesTest` › `theAccountSyncsProvidersWithTheirPasswordsAndTheLists`: two
+  phones against a made-up Firebase; the provider arrives signed in and opens with nothing
+  typed, My list follows, and the provider's password goes only into the providers document.

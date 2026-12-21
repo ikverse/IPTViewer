@@ -246,29 +246,41 @@ class Cloud(
     }
 
     /**
-     * The account's providers: new ones join the list ("Enter password"); ones removed on
-     * another device leave it (their lists stay on this phone); one with no password typed
-     * here takes the account's address and username.
+     * The account's providers: new ones join the list, signed in with the account's password
+     * (2026-12-20), or with "Enter password" when the account has none; ones removed on
+     * another device leave it (their lists stay on this phone); a newer login from the
+     * account replaces this phone's, and one with no password here takes the account's
+     * address and username.
      */
     private suspend fun applyProviders(list: List<SyncProvider>) {
         val hadNone = saved.list.isEmpty()
         var changed = false
         for (r in list) {
+            network.hideInErrors(listOf(r.username, r.password).filter { it.isNotEmpty() })
             val local = saved.list.firstOrNull { it.name.trim() == r.name }
             if (local != null && r.removed) {
                 host.forgetFromAccount(local.id)
                 changed = true
             } else if (local != null) {
                 val login = runCatching { logins.load(local.id) }.getOrNull()
-                if (login == null && r.at > local.at && (local.server != r.server || local.username != r.username)) {
+                val newer = r.at > local.at
+                val fromAccount = Login(r.server, r.username, r.password)
+                val takeLogin = r.password.isNotEmpty() && (login == null || (newer && login != fromAccount))
+                if (takeLogin && runCatching { logins.save(local.id, fromAccount) }.isSuccess) {
+                    local.server = r.server
+                    local.username = r.username
+                    local.at = maxOf(local.at, r.at)
+                    changed = true
+                } else if (login == null && newer && (local.server != r.server || local.username != r.username)) {
                     local.server = r.server
                     local.username = r.username
                     local.at = r.at
                     changed = true
                 }
             } else if (!r.removed) {
-                network.hideInErrors(listOf(r.username))
-                saved.list += SavedProvider(saved.newId(), r.name, r.server, null, r.username, r.at)
+                val id = saved.newId()
+                if (r.password.isNotEmpty()) runCatching { logins.save(id, Login(r.server, r.username, r.password)) }
+                saved.list += SavedProvider(id, r.name, r.server, null, r.username, r.at)
                 changed = true
             }
         }

@@ -5,8 +5,8 @@
 //! - Sign in, create account, reset email: `accountRequest`, then `accountAnswer`.
 //! - The saved account (uid, email, long-lived pass) is given back with `accountSet` at start;
 //!   the short-lived pass stays in memory here.
-//! - A sync: `syncStart` with the device's providers (name, address, username, never a
-//!   password) and the open provider's name; then each answer to `syncAnswer` gives the next
+//! - A sync: `syncStart` with the device's providers (name, address, username, and the
+//!   password when the device has one, 2026-12-20) and the open provider's name; then each answer to `syncAnswer` gives the next
 //!   request, until it is done. Then the merged lists and settings are in the brain (and
 //!   handed back to save), and the merged providers go back to the device.
 //! - `syncPending`: something to sync was changed since the last sync started.
@@ -121,7 +121,8 @@ impl State {
         Ok(json!(self.cloud.dirty))
     }
 
-    /// Starts a sync: `providers` is the device's list (name, server, username, at, removed),
+    /// Starts a sync: `providers` is the device's list (name, server, username, password, at,
+    /// removed),
     /// `open` the open provider's name (or null). Answers `{ send }` or `{ done }`.
     pub fn sync_start(&mut self, providers: &Value, open: Option<&str>) -> Out {
         let Some(a) = self.cloud.account.clone() else {
