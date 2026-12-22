@@ -32,3 +32,29 @@ header.bar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; 
 .logo { letter-spacing: -0.02em; }
 .logo b { color: #FF5A3C; font-weight: 800; }
 .logo span { font-weight: 400; }
+/* settings (redesigned 2026-12-22): the list of categories, and one panel per category */
+.sic { width: 24px; height: 24px; flex: none; }
+.scats { padding: 8px 16px; }
+.scat { display: flex; align-items: center; gap: 16px; width: 100%; height: 60px; margin-bottom: 8px; padding: 0 16px; border-radius: 12px; box-sizing: border-box; background: #17171C; font-size: 17px; font-weight: 600; color: #F4F2EE; text-align: left; }
+.scat span { flex: 1; }
+.scat .sic:first-child { color: #FF5A3C; }
+.scat .sic:last-child { width: 20px; height: 20px; color: #B9B4AA; }
+.spanel { padding: 8px 16px; }
+.srow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; margin-top: 8px; padding: 10px 16px; border-radius: 12px; box-sizing: border-box; background: #17171C; font-size: 17px; line-height: 22px; font-weight: 600; color: #F4F2EE; text-align: left; }
+.srow .rtitle { flex: 1; white-space: normal; }
+.srow .rside { font-size: 14px; line-height: 18px; max-width: 130px; white-space: normal; text-align: right; color: #D6D2CA; font-weight: 400; }
+.srow .rside.warn { color: #FF8A72; font-weight: 600; }
+.srow.info { background: none; font-weight: 400; }
+.scat:active, .srow:active { background: #2D2D37; }
+.switch { position: relative; width: 52px; height: 30px; border-radius: 15px; background: #4A4A55; flex: none; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; }
+.switch.on { background: #FF5A3C; }
+.switch.on::after { left: 25px; }
+.spill { display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 8px 0 14px; border-radius: 17px; background: #3A3A45; font-size: 15px; }
+.spill .sic { width: 16px; height: 16px; }
+.sstate { display: flex; align-items: center; gap: 12px; padding: 8px 4px 12px; font-size: 17px; font-weight: 600; }
+.sstate i { width: 12px; height: 12px; border-radius: 50%; background: #5DCAA5; }
+.stiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stile { padding: 14px 12px; border-radius: 12px; background: #17171C; }
+.stile b { display: block; font-size: 22px; line-height: 28px; font-weight: 800; }
+.stile span { font-size: 14px; color: #D6D2CA; }

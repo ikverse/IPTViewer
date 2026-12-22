@@ -6,7 +6,7 @@
   if (ui === 'phone') {
     const scr = $('#pscreen'), nav = $('#pnav'), sheet = $('#psheet'), snack = $('#psnack');
     const TABS = ['home', 'live', 'movies', 'series'];
-    const S = { screen: 'home', param: null, hist: [], liveCat: 'Favourites', filters: { movies: {}, series: {}, live: {} }, season: 1, q: '' };
+    const S = { screen: 'home', param: null, hist: [], liveCat: 'Favourites', filters: { movies: {}, series: {}, live: {} }, season: 1, q: '', scat: null };
     let P = null, SH = null;
 
     const a = (act, cls, inner, extra = '') => `<button class="${cls}" data-act="${esc(act)}" ${extra}>${inner}</button>`;
@@ -32,7 +32,7 @@
     const R = {
       home() {
         const f = tagged('movies', 'Collection', 'Recently added').find(m => m.poster) || D.movieList[0];
-        return `<header class="bar over"><div class="logo">IPT<b>V</b><span>iewer</span></div><span class="grow"></span>${searchBtn}</header>
+        return `<header class="bar over"><div class="logo">IPT<b>V</b><span>iewer</span></div><span class="grow"></span>${searchBtn}${a('go:settings', 'icon', sicon('settings'), 'aria-label="Settings"')}</header>
           <div class="hero"><div class="heroart" style="--c:${f.color}" aria-hidden="true">${posterImg(f)}<i class="fade"></i></div>
             <div class="herotext"><div class="kicker">Movie · Recently added</div><h1 dir="auto">${esc(f.title)}</h1>
               <div class="meta">${esc([metaLine(f), tagLine(f)].filter(Boolean).join(' · '))}</div>
@@ -60,6 +60,12 @@
         }).join('')}</div>`).join('');
         return header('Guide (sample)', true, searchBtn) + `<div class="pguide"><div class="gnames"><div class="gcorner">Sat 12 Dec</div>${names}</div>
           <div class="gscroll"><div class="gtimes" style="width:${SPAN * PX}px">${times}</div><div class="glines" style="width:${SPAN * PX}px"><i class="nowline" style="left:${(NOW - W0) * PX}px"></i>${lines}</div></div></div>`;
+      },
+      // Settings: the list of categories; tapping one opens its panel, Back returns to the list
+      settings() {
+        const cats = SCATS.filter(c => !['shortcuts', 'states'].includes(c[0])), cur = cats.find(c => c[0] === S.param);
+        if (!cur) return header('Settings', true) + `<div class="scats">${cats.map(([id, t]) => a('scat:' + id, 'scat', sicon(id) + `<span>${t}</span>` + sicon('chevron'))).join('')}</div>`;
+        return header(cur[1], true) + `<div class="spanel">${settingsPanel(cur[0], S, a, false)}</div>`;
       },
       movies() { return R.library('movies', 'Movies', D.movieList); },
       series() { return R.library('series', 'Series', D.seriesList); },
@@ -161,7 +167,7 @@
       if (!P && S.screen === 'search') { $('#presults').innerHTML = resultsHTML(); const i = $('#pq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
     }
     function go(screen, param, push = true) {
-      S.open = null;
+      S.open = null; S.confirm = null;
       if (push) S.hist.push({ screen: S.screen, param: S.param, season: S.season, top: scr.scrollTop });
       S.screen = screen; S.param = param || null;
       if (screen === 'detail') { const it = find(param); S.season = it.resume ? it.resume[0] : 1; }
@@ -183,6 +189,12 @@
         case 'detail': go('detail', arg); break;
         case 'play': { const [id, se, ep] = arg.split(':'); S.keepTop = scr.scrollTop; P = { it: find(id), se: +se || 0, ep: +ep || 0, paused: false, audio: 'Arabic', subs: 'Off', quality: null, pos: 0, len: 0, markStart: null, offer: '' }; loadPos(); render(); scr.scrollTop = 0; break; }
         case 'snack': snackbar(arg); break;
+        case 'scat': go('settings', arg); break;
+        case 'set': keep(() => { cycleSetting(arg); }); break;
+        case 'confirm':
+          if (S.confirm !== arg) { keep(() => { S.confirm = arg; }); break; }
+          keep(() => { if (arg === 'history') clearHistory(); else clearMarks(); S.confirm = null; });
+          snackbar(arg === 'history' ? 'Watch history cleared' : 'Skip marks cleared'); break;
         case 'lcat': keep(() => { S.liveCat = arg; }); break;
         case 'season': keep(() => { S.season = +arg.replace('Season ', ''); }); break;
         case 'q': S.q = arg; render(); break;

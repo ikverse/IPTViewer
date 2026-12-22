@@ -12,6 +12,43 @@
     next: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>'
   };
 
+  /* ----- Settings (redesigned 2026-12-22): the categories and their panels, for both pages ----- */
+  const SCATS = [['provider', 'Provider'], ['playback', 'Playback'], ['library', 'Library'], ['shortcuts', 'Shortcuts'], ['about', 'About'], ['states', 'Mockup only']];
+  const SPATHS = {
+    provider: 'M5 4H19A1.5 1.5 0 0 1 20.5 5.5V9.5A1.5 1.5 0 0 1 19 11H5A1.5 1.5 0 0 1 3.5 9.5V5.5A1.5 1.5 0 0 1 5 4ZM5 13H19A1.5 1.5 0 0 1 20.5 14.5V18.5A1.5 1.5 0 0 1 19 20H5A1.5 1.5 0 0 1 3.5 18.5V14.5A1.5 1.5 0 0 1 5 13ZM7.5 7.5H7.6M7.5 16.5H7.6',
+    playback: 'M7 4.5L19 12L7 19.5Z',
+    library: 'M3.5 6.5A1.5 1.5 0 0 1 5 5H9.5L12 8H19A1.5 1.5 0 0 1 20.5 9.5V17.5A1.5 1.5 0 0 1 19 19H5A1.5 1.5 0 0 1 3.5 17.5Z',
+    shortcuts: 'M4 6H20A1.5 1.5 0 0 1 21.5 7.5V16.5A1.5 1.5 0 0 1 20 18H4A1.5 1.5 0 0 1 2.5 16.5V7.5A1.5 1.5 0 0 1 4 6ZM6.5 10H6.6M10 10H10.1M14 10H14.1M17.5 10H17.6M8 14H16',
+    about: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 11V16M12 7.8V7.9',
+    states: 'M12 3.5L21 8L12 12.5L3 8ZM3 12.5L12 17L21 12.5M3 16.5L12 21L21 16.5',
+    refresh: 'M20 11A8.1 8.1 0 0 0 4.5 9M4 5V9H8M4 13A8.1 8.1 0 0 0 19.5 15M20 19V15H16',
+    signout: 'M14 5H6A1.5 1.5 0 0 0 4.5 6.5V17.5A1.5 1.5 0 0 0 6 19H14M10 12H21M17.5 8.5L21 12L17.5 15.5',
+    clear: 'M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7M10 11V16M14 11V16',
+    export: 'M12 15V4M7.5 8.5L12 4L16.5 8.5M4 15V20H20V15',
+    import: 'M12 4V15M7.5 10.5L12 15L16.5 10.5M4 15V20H20V15',
+    settings: 'M4 7H11M17 7H20M4 17H7M13 17H20M17 7A3 3 0 1 1 11 7A3 3 0 1 1 17 7ZM13 17A3 3 0 1 1 7 17A3 3 0 1 1 13 17Z',
+    chevron: 'M9 6L15 12L9 18'
+  };
+  const sicon = n => `<svg class="sic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SPATHS[n]}"/></svg>`;
+  // big: the big screen (the phone has no sign-in or sync screens to open, so it says so)
+  function settingsPanel(cat, S, make, big) {
+    const say = big ? 'toast:' : 'snack:';
+    const row = (act, ic, label, side, warn) => make(act, 'srow', (ic ? sicon(ic) : '') + `<span class="rtitle">${label}</span>` + (side ? `<span class="rside${warn ? ' warn' : ''}">${side}</span>` : ''));
+    const sw = (k, label) => make('set:' + k, 'srow', `<span class="rtitle">${label}</span><i class="switch${setting(k) === 'On' ? ' on' : ''}"></i>`, `role="switch" aria-checked="${setting(k) === 'On'}"`);
+    const pill = (k, label) => make('set:' + k, 'srow', `<span class="rtitle">${label}</span><span class="spill">${setting(k)}${sicon('chevron')}</span>`);
+    const clear = (k, label) => row('confirm:' + k, 'clear', label, S.confirm === k ? 'Press again to clear' : '', true);
+    const tile = (n, label) => `<div class="stile"><b>${n}</b><span>${label}</span></div>`;
+    const keys = [['Space or K', 'Play / pause'], ['← →', 'Back / forward 10 seconds'], ['↑ ↓', 'Volume'], ['M', 'Mute'], ['F', 'Full screen'], ['S or A', 'Subtitles and audio'], ['C', 'Channel list (live)'], ['G', 'Guide (live)'], ['N', 'Next episode'], ['I', 'Skip intro'], ['O', 'Skip outro / next episode'], ['0 – 9', 'Jump to 0% – 90%'], ['/', 'Search'], ['Esc or Backspace', 'Back']];
+    if (cat === 'provider') return `<div class="sstate"><i></i>Active until 14 June 2027</div><div class="stiles">${tile('1,341', 'Channels')}${tile('17,116', 'Movies')}${tile('6,487', 'Series')}</div>`
+      + row(big ? 'go:sync' : say + 'Catalogue updated', 'refresh', 'Refresh catalogue now', 'Last synced today at 20:58') + row(big ? 'signout' : say + 'Signed out', 'signout', 'Sign out');
+    if (cat === 'playback') return sw('autoskip', 'Skip intro automatically') + pill('audio', 'Preferred audio') + pill('subs', 'Subtitles by default');
+    if (cat === 'library') return clear('history', 'Clear watch history') + clear('marks', 'Clear skip marks')
+      + row(say + 'Settings saved to IPTViewer-settings.json', 'export', 'Export settings', 'To a file') + row(say + 'Choose a settings file to import', 'import', 'Import settings', 'From a file');
+    if (cat === 'shortcuts') return `<div class="skeylist">${keys.map(([a, b]) => `<div><span class="kcap"><kbd>${a}</kbd></span><span>${b}</span></div>`).join('')}</div>`;
+    if (cat === 'about') return '<div class="srow info"><span class="rtitle">Version</span><span class="rside">0.1 (mockup)</span></div>';
+    return row('offline', '', 'No internet', S.offline ? 'Showing' : 'Show') + row('go:expired', '', 'Account expired', 'Show') + row('demoerror', '', 'Stream that will not play', 'Show');
+  }
+
   const ui = document.body.dataset.ui;
 
   /* =====================================================================
@@ -19,7 +56,7 @@
      ===================================================================== */
   if (ui === 'tv') {
     const stage = $('#stage'), screenEl = $('#screen'), playerEl = $('#player'), toastEl = $('#toast');
-    const S = { screen: 'home', param: null, hist: [], liveCat: 'Favourites', guideCat: 'Favourites', filters: { movies: {}, series: {}, live: {} }, season: 1, q: '', kb: 'en' };
+    const S = { screen: 'home', param: null, hist: [], liveCat: 'Favourites', guideCat: 'Favourites', filters: { movies: {}, series: {}, live: {} }, season: 1, q: '', kb: 'en', scat: SCATS[0][0] };
     let P = null, F = null, M = false, scale = 1;   // player, open filter, profile menu
     const listBtn = it => btn('mylist:' + it.id, 'cta', inList(it) ? 'In my list' : 'Add to my list');
     const STAR = on => `<svg viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>`;
@@ -149,33 +186,10 @@
         </div></div>`;
       },
       settings() {
-        const rowS = (act, label, value, extra = '') => btn(act, 'srow', `<span class="rtitle">${label}</span><span class="rside">${value}</span>`, extra);
-        const info = (label, value) => `<div class="srow info"><span class="rtitle">${label}</span><span class="rside">${value}</span></div>`;
-        const keys = [['Space or K', 'Play / pause'], ['← →', 'Back / forward 10 seconds'], ['↑ ↓', 'Volume'], ['M', 'Mute'], ['F', 'Full screen'], ['S or A', 'Subtitles and audio'], ['C', 'Channel list (live)'], ['G', 'Guide (live)'], ['N', 'Next episode'], ['I', 'Skip intro'], ['O', 'Skip outro / next episode'], ['0 – 9', 'Jump to 0% – 90%'], ['/', 'Search'], ['Esc or Backspace', 'Back']];
+        const cat = S.scat;
         return `<div class="settings"><h1>Settings</h1>
-          <div class="scroll slist" data-m="100">
-            <h2>Provider</h2>
-            ${info('Account', 'Active until 14 June 2027')}
-            ${info('Last synced', 'Today 20:58 · 1,341 channels · 17,116 movies · 6,487 series')}
-            ${rowS('go:sync', 'Refresh catalogue now', '', 'data-autofocus')}
-            ${rowS('signout', 'Sign out', '')}
-            <h2>Playback</h2>
-            ${rowS('set:autoskip', 'Skip intro automatically', setting('autoskip'))}
-            ${rowS('set:audio', 'Preferred audio', setting('audio'))}
-            ${rowS('set:subs', 'Subtitles by default', setting('subs'))}
-            <h2>Library</h2>
-            ${rowS('confirm:history', 'Clear watch history', S.confirm === 'history' ? 'Press again to clear' : '')}
-            ${rowS('confirm:marks', 'Clear skip marks', S.confirm === 'marks' ? 'Press again to clear' : '')}
-            ${rowS('toast:Settings saved to IPTViewer-settings.json', 'Export settings', 'To a file')}
-            ${rowS('toast:Choose a settings file to import', 'Import settings', 'From a file')}
-            <h2>About</h2>
-            ${info('Version', '0.1 (mockup)')}
-            <h2>Mockup only · preview a state</h2>
-            ${rowS('offline', 'No internet', S.offline ? 'Showing' : 'Show')}
-            ${rowS('go:expired', 'Account expired', 'Show')}
-            ${rowS('demoerror', 'Stream that will not play', 'Show')}
-          </div>
-          <div class="skeys"><h2>Keyboard shortcuts</h2><div class="klist">${keys.map(([a, b]) => `<b>${a}</b><span>${b}</span>`).join('')}</div></div>
+          <div class="scats">${SCATS.map(([id, t]) => btn('scat:' + id, 'scat' + (id === cat ? ' on' : ''), sicon(id) + `<span>${t}</span>`, id === cat ? 'data-autofocus' : '')).join('')}</div>
+          <div class="spanel"><h2>${SCATS.find(c => c[0] === cat)[1]}</h2><div class="scroll sbody" data-m="60">${settingsPanel(cat, S, btn, true)}</div></div>
         </div>`;
       },
       movies() { return R.library('movies', 'Movies', D.movieList); },
@@ -439,6 +453,7 @@
     function go(screen, param, push = true) {
       if (F) closeFilter();
       closeMenu(); S.confirm = null;
+      if (screen === 'settings') S.scat = SCATS[0][0];
       if (push) S.hist.push({ screen: S.screen, param: S.param, focus: actOf(document.activeElement), season: S.season });
       S.screen = screen; S.param = param || null;
       if (screen === 'detail') { const it = find(param); S.season = it.resume ? it.resume[0] : 1; }
@@ -449,6 +464,7 @@
       if (['login', 'sync', 'expired'].includes(S.screen)) return;
       if (F) { const o = closeFilter(); if (o.key !== 'live') render(); focusAct(`fopen:${o.key}:${o.facet}`) || focusDefault(); return; }
       if (P) { if (P.panel) { const p = P.panel; P.panel = null; renderPlayer(); focusAct('pl:panel:' + p) || focusDefault(); wake(); } else closePlayer(); return; }
+      if (inPanel()) { focusAct('scat:' + S.scat); return; }                 // Settings: from a panel back to the categories
       const h = S.hist.pop();
       if (!h) { if (S.screen !== 'home') go('home', null, false); return; }
       S.screen = h.screen; S.param = h.param; S.season = h.season; render();
@@ -496,6 +512,7 @@
         }
         case 'signout': S.hist = []; go('login', null, false); break;
         case 'set': cycleSetting(arg); rerender(render); break;
+        case 'scat': if (S.scat === arg) enterPanel(); else openCat(arg); break;
         case 'confirm':
           if (S.confirm === arg) { if (arg === 'history') clearHistory(); else clearMarks(); S.confirm = null; rerender(render); toast(arg === 'history' ? 'Watch history cleared' : 'Skip marks cleared'); }
           else { S.confirm = arg; rerender(render); }
@@ -526,6 +543,20 @@
       }
     }
 
+    /* ----- Settings: the keys open each category they reach; Right or Enter goes into its
+       panel, Left or Back returns; Up and Down never cross between the two ----- */
+    const inPanel = () => S.screen === 'settings' && !P && !M && !!document.activeElement.closest('.spanel');
+    function openCat(id) { S.scat = id; S.confirm = null; render(); focusAct('scat:' + id); }
+    function enterPanel() { setFocus($('.spanel .f', screenEl)); }
+    function settingsMove(dir, cur) {                                // true when the key was used here
+      if (S.screen !== 'settings' || P || M || !cur.closest('.settings')) return false;
+      const panel = inPanel();
+      if (dir === 'right' || dir === 'left') { if (dir === 'right' && !panel) enterPanel(); else if (dir === 'left' && panel) focusAct('scat:' + S.scat); return true; }
+      const list = $$(panel ? '.spanel .f' : '.scat', screenEl), to = list[list.indexOf(cur) + (dir === 'down' ? 1 : -1)];
+      if (to) { if (panel) setFocus(to); else openCat(actOf(to).slice(5)); return true; }
+      return dir === 'down' || panel;
+    }
+
     /* ----- focus engine: arrows move to the nearest control in that direction ----- */
     const scopeEl = () => M ? $('#pmenu') : F && F.key === 'live' ? $('#fpanel') : P ? (P.panel ? $('.ppanel', playerEl) : playerEl) : stage;
     const focusables = () => $$('.f', scopeEl()).filter(el => el.offsetParent !== null);
@@ -551,6 +582,7 @@
     function move(dir) {
       const list = focusables(), cur = document.activeElement;
       if (!list.includes(cur)) return focusDefault();
+      if (settingsMove(dir, cur)) return;
       const a = cur.getBoundingClientRect(), horiz = dir === 'left' || dir === 'right';
       // Up/down stay inside the current scrolling area (or the top bar) while it has
       // something in that direction; only then do they jump to another area.
@@ -569,6 +601,7 @@
         if (s < bestScore || (same && !bestZone)) { bestScore = s; best = el; bestZone = same; }
       }
       if (best) setFocus(best);
+      if (best && best.classList.contains('scat') && actOf(best) !== 'scat:' + S.scat) openCat(actOf(best).slice(5));
     }
 
     document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });

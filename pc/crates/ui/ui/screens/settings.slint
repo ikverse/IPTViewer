@@ -1,107 +1,280 @@
-// Settings (R.settings): grouped rows on the left, the keyboard shortcut list on the right.
-// The mockup's "Mockup only · preview a state" group is left out on purpose.
+// Settings (redesigned 2026-12-22, all versions): the categories on the left, and one panel
+// with the open category's settings on the right. Moving through the categories with the keys
+// opens each one; a click opens it too.
 import { T, Nav } from "../theme.slint";
 import { VZone, Focusable } from "../components/base.slint";
-import { SRowVM, KeyHelpVM } from "../models.slint";
+import { SRowVM, SCatVM, STileVM, KeyHelpVM } from "../models.slint";
 import { Vm } from "../state.slint";
 
-// CSS `.srow`: 68px, padding 0 18, radius 8, gap 16, 600; `.info` rows are plain text.
+// The screen's own line icons, on a 24-unit box like `Icon`. "" draws nothing.
+component SIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint: T.text;
+    in property <length> size: 28px;
+    width: root.name == "" ? 0px : root.size;
+    height: root.size;
+    if root.name != "": Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: root.size * 2 / 24;
+        stroke-line-join: round;
+        stroke-line-cap: round;
+        commands: root.name == "account" ? "M 16 8 A 4 4 0 1 1 8 8 A 4 4 0 1 1 16 8 Z M 4 20.5 C 4 16.5 7.5 15 12 15 C 16.5 15 20 16.5 20 20.5"
+            : root.name == "provider" ? "M 5 4 H 19 A 1.5 1.5 0 0 1 20.5 5.5 V 9.5 A 1.5 1.5 0 0 1 19 11 H 5 A 1.5 1.5 0 0 1 3.5 9.5 V 5.5 A 1.5 1.5 0 0 1 5 4 Z M 5 13 H 19 A 1.5 1.5 0 0 1 20.5 14.5 V 18.5 A 1.5 1.5 0 0 1 19 20 H 5 A 1.5 1.5 0 0 1 3.5 18.5 V 14.5 A 1.5 1.5 0 0 1 5 13 Z M 7.5 7.5 H 7.6 M 7.5 16.5 H 7.6"
+            : root.name == "display" ? "M 3 19 L 8.5 5 L 14 19 M 5 14.5 H 12 M 21 12 V 19 M 21 15.5 A 3 3 0 1 1 15 15.5 A 3 3 0 1 1 21 15.5 Z"
+            : root.name == "live" ? "M 5 5 H 19 A 2 2 0 0 1 21 7 V 15 A 2 2 0 0 1 19 17 H 5 A 2 2 0 0 1 3 15 V 7 A 2 2 0 0 1 5 5 Z M 8 21 H 16"
+            : root.name == "playback" ? "M 7 4.5 L 19 12 L 7 19.5 Z"
+            : root.name == "library" ? "M 3.5 6.5 A 1.5 1.5 0 0 1 5 5 H 9.5 L 12 8 H 19 A 1.5 1.5 0 0 1 20.5 9.5 V 17.5 A 1.5 1.5 0 0 1 19 19 H 5 A 1.5 1.5 0 0 1 3.5 17.5 Z"
+            : root.name == "shortcuts" ? "M 4 6 H 20 A 1.5 1.5 0 0 1 21.5 7.5 V 16.5 A 1.5 1.5 0 0 1 20 18 H 4 A 1.5 1.5 0 0 1 2.5 16.5 V 7.5 A 1.5 1.5 0 0 1 4 6 Z M 6.5 10 H 6.6 M 10 10 H 10.1 M 14 10 H 14.1 M 17.5 10 H 17.6 M 8 14 H 16"
+            : root.name == "about" ? "M 21 12 A 9 9 0 1 1 3 12 A 9 9 0 1 1 21 12 Z M 12 11 V 16 M 12 7.8 V 7.9"
+            : root.name == "refresh" ? "M 20 11 A 8.1 8.1 0 0 0 4.5 9 M 4 5 V 9 H 8 M 4 13 A 8.1 8.1 0 0 0 19.5 15 M 20 19 V 15 H 16"
+            : root.name == "signout" ? "M 14 5 H 6 A 1.5 1.5 0 0 0 4.5 6.5 V 17.5 A 1.5 1.5 0 0 0 6 19 H 14 M 10 12 H 21 M 17.5 8.5 L 21 12 L 17.5 15.5"
+            : root.name == "clear" ? "M 4 7 H 20 M 9 7 V 4 H 15 V 7 M 6 7 L 7 20 H 17 L 18 7 M 10 11 V 16 M 14 11 V 16"
+            : root.name == "export" ? "M 12 15 V 4 M 7.5 8.5 L 12 4 L 16.5 8.5 M 4 15 V 20 H 20 V 15"
+            : root.name == "import" ? "M 12 4 V 15 M 7.5 10.5 L 12 15 L 16.5 10.5 M 4 15 V 20 H 20 V 15"
+            : "M 9 6 L 15 12 L 9 18";          // chevron
+    }
+}
+
+// A category: 64 high. Focused: the white bar; open while the focus is in its panel: grey.
+component SCat inherits Focusable {
+    in property <SCatVM> vm;
+    height: 64px;
+    border-radius: 12px;
+    background: root.focused ? T.text : (root.vm.on ? T.surface-2 : transparent);
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 16px;
+        spacing: 18px;
+        VerticalLayout {
+            alignment: center;
+            SIcon { name: root.vm.icon; tint: root.focused ? T.ground : (root.vm.on ? T.coral : T.muted); }
+        }
+        Text {
+            text: root.vm.title;
+            font-size: 26px * T.ts;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            color: root.focused ? T.ground : (root.vm.on ? T.text : T.meta);
+        }
+    }
+}
+
+// The on/off switch: coral when on.
+component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> on-white;
+    width: 72px;
+    height: 40px;
+    border-radius: 20px;
+    background: root.on ? T.coral : (root.on-white ? #8E8A82 : #4A4A55);
+    Rectangle {
+        x: root.on ? 36px : 4px;
+        y: 4px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: white;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
+// A setting: 84 high (104 with a second line). kind 1 can be pressed, kind 2 is a fact.
 component SRow inherits Focusable {
     in property <SRowVM> vm;
-    // a row with a second line (Settings › Matches) is 92 high
-    height: root.vm.sub == "" ? 68px : 92px;
-    border-radius: 8px;
-    background: root.focused ? T.text : transparent;
     property <bool> info: root.vm.kind == 2;
+    height: root.vm.sub == "" ? 84px : 104px;
+    border-radius: 12px;
+    background: root.focused ? T.text : (root.info ? transparent : T.line);
     HorizontalLayout {
-        padding-left: 18px;
-        padding-right: 18px;
-        spacing: 16px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 18px;
+        if root.vm.icon != "": VerticalLayout {
+            alignment: center;
+            SIcon { name: root.vm.icon; tint: root.focused ? T.ground : T.text; }
+        }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             Text {
                 text: root.vm.title;
-                font-size: 24px * T.ts;
+                font-size: 28px * T.ts;
                 font-weight: root.info ? 400 : 600;
-                vertical-alignment: center;
                 overflow: elide;
-                color: root.focused ? T.ground : (root.info ? T.muted : T.text);
+                color: root.focused ? T.ground : T.text;
             }
             if root.vm.sub != "": Text {
                 text: root.vm.sub;
-                font-size: 18px * T.ts;
-                height: 26px * T.ts;
-                vertical-alignment: center;
+                font-size: 22px * T.ts;
                 overflow: elide;
-                color: root.focused ? T.on-white-dim : T.dim;
+                color: root.focused ? T.on-white-dim : T.muted;
             }
         }
-        Text {
+        if root.vm.look == 0 && root.vm.side != "": Text {
             text: root.vm.side;
-            font-size: 20px * T.ts;                // `.rside`
+            font-size: 24px * T.ts;
+            font-weight: root.vm.warn ? 600 : 400;
             vertical-alignment: center;
-            color: root.focused ? T.on-white-srow : T.muted;
+            color: root.vm.warn ? (root.focused ? T.live-red : T.coral-text) : (root.focused ? T.on-white-srow : T.meta);
+        }
+        if root.vm.look == 1: VerticalLayout {
+            alignment: center;
+            Switch { on: root.vm.on; on-white: root.focused; }
+        }
+        if root.vm.look == 2: VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: pill.preferred-width;
+                height: 48px;
+                border-radius: 24px;
+                background: root.focused ? T.ground : #3A3A45;
+                pill := HorizontalLayout {
+                    padding-left: 22px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    Text { text: root.vm.side; font-size: 24px * T.ts; font-weight: 600; vertical-alignment: center; color: T.text; }
+                    VerticalLayout { alignment: center; SIcon { name: "chevron"; size: 22px; tint: T.text; } }
+                }
+            }
         }
     }
 }
 
-// `.klist`: 210px | 1fr, row gap 14, 22/30; keys 600 white, meaning muted.
-export component KeyList inherits VerticalLayout {
+// Channels, Movies, Series: the number large, its name under it.
+component STile inherits Rectangle {
+    in property <STileVM> vm;
+    height: 132px;
+    border-radius: 12px;
+    background: T.line;
+    preferred-width: 0px;           // the three share the width equally
+    horizontal-stretch: 1;
+    VerticalLayout {
+        padding-left: 24px;
+        alignment: center;
+        Text { text: root.vm.value; font-size: 44px * T.ts; font-weight: 800; color: T.text; }
+        Text { text: root.vm.label; font-size: 24px * T.ts; color: T.meta; }
+    }
+}
+
+// One column of the shortcuts: each key on a key cap, then what it does.
+component KeyList inherits VerticalLayout {
     in property <[KeyHelpVM]> keys;
-    spacing: 14px;
+    in property <int> from;
+    in property <int> to;
+    in property <length> line-h: 72px;
+    preferred-width: 0px;           // two columns share the width equally
     alignment: start;
-    for k in root.keys: HorizontalLayout {
-        spacing: 0px;
-        Text { width: 210px * T.ts; text: k.keys; font-size: 22px * T.ts; font-weight: 600; height: 30px * T.ts; vertical-alignment: center; color: T.text; }
-        Text { text: k.what; font-size: 22px * T.ts; height: 30px * T.ts; vertical-alignment: center; overflow: elide; color: T.muted; horizontal-stretch: 1; }
+    horizontal-stretch: 1;
+    for k[i] in root.keys: VerticalLayout {
+        if i >= root.from && i < root.to: HorizontalLayout {
+            height: root.line-h;
+            spacing: 20px;
+            Rectangle {
+                width: 168px * T.ts;
+                HorizontalLayout {
+                    alignment: start;
+                    padding-top: (root.line-h - 44px) / 2;
+                    padding-bottom: (root.line-h - 44px) / 2;
+                    Rectangle {
+                        min-width: 52px;
+                        border-radius: 10px;
+                        background: #3A3A45;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text { text: k.keys; font-size: 24px * T.ts; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; color: T.text; }
+                        }
+                    }
+                }
+            }
+            Text { text: k.what; font-size: 24px * T.ts; vertical-alignment: center; overflow: elide; color: T.text; horizontal-stretch: 1; }
+        }
     }
 }
 
 export component SettingsScreen inherits Rectangle {
-    // the shortcuts column: x 1140 from a 1920 stage up; narrower, it keeps 560 wide and
-    // the settings list gives way
-    property <length> kx: min(1140px, Nav.stage-w - 80px - 560px);
+    property <length> top: 192px;
+    property <length> px: 80px + 340px + 32px;
     Text {
         x: 80px;
-        y: 96px + 16px;
-        height: 56px * T.ts;
+        y: 108px;
+        height: 64px;
         text: "Settings";
         font-size: 44px * T.ts;
         font-weight: 800;
         vertical-alignment: center;
         color: T.text;
     }
-    // `.slist`: left -12, top 84, 964 wide, padding 0 12 80, data-m 100
-    VZone {
-        zid: "settings/list";
-        x: 80px - 12px;
-        y: 96px + 84px;
-        width: min(964px, root.kx - 80px - 96px + 24px);
-        height: Nav.stage-h - 96px - 84px;
-        margin: 100px;
-        pad-left: 12px;
-        pad-right: 12px;
-        pad-bottom: 80px;
-        for r[i] in Vm.settings-rows: VerticalLayout {
-            if r.kind == 0: VerticalLayout {
-                // `.slist h2`: margin 26 0 8 (none above the first)
-                padding-top: i == 0 ? 0px : 26px;
-                padding-bottom: 8px;
-                Text { text: r.title; font-size: 22px * T.ts; font-weight: 600; height: 28px * T.ts; vertical-alignment: center; color: T.dim; }
-            }
-            if r.kind != 0: SRow { vm: r; fid: r.kind == 1 ? r.fid : ""; zone: "settings/list"; }
-        }
-    }
-    // `.skeys`: left 1060, top 84
     VerticalLayout {
-        x: root.kx;
-        y: 96px + 84px;
-        width: Nav.stage-w - 80px - root.kx;
+        x: 80px;
+        y: root.top;
+        width: 340px;
         height: self.preferred-height;
-        alignment: start;
-        Text { text: "Keyboard shortcuts"; font-size: 22px * T.ts; font-weight: 600; height: 28px * T.ts; vertical-alignment: center; color: T.dim; }
-        Rectangle { height: 8px; }        // h2 margin-bottom 8 and .klist margin-top 8 collapse
-        KeyList { keys: Vm.settings-keys; }
+        spacing: 8px;
+        for c in Vm.settings-cats: SCat { vm: c; fid: c.fid; }
+    }
+    // the panel is as high as its settings, down to 40 above the bottom; then it scrolls
+    Rectangle {
+        x: root.px;
+        y: root.top;
+        width: min(1240px, Nav.stage-w - 80px - root.px);
+        height: min(zone.content-height + 112px, Nav.stage-h - root.top - 40px);
+        border-radius: 20px;
+        background: T.surface;
+        Text {
+            x: 36px;
+            y: 28px;
+            height: 56px;
+            text: Vm.settings-title;
+            font-size: 38px * T.ts;
+            font-weight: 800;
+            vertical-alignment: center;
+            color: T.text;
+        }
+        zone := VZone {
+            zid: "settings/list";
+            x: 0px;
+            y: 100px;
+            width: parent.width;
+            height: parent.height - 112px;
+            margin: 60px;
+            pad-left: 28px;
+            pad-right: 28px;
+            pad-bottom: 16px;
+            gap: 10px;
+            for r in Vm.settings-rows: VerticalLayout {
+                // "Active until …" with its green dot
+                if r.kind == 3: HorizontalLayout {
+                    height: 56px;
+                    padding-left: 8px;
+                    spacing: 16px;
+                    VerticalLayout { alignment: center; Rectangle { width: 16px; height: 16px; border-radius: 8px; background: T.ok; } }
+                    Text { text: r.title; font-size: 28px * T.ts; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; color: T.text; }
+                }
+                if r.kind == 4: HorizontalLayout {
+                    spacing: 12px;
+                    padding-bottom: 10px;
+                    for t in Vm.settings-tiles: STile { vm: t; }
+                }
+                if r.kind == 5: HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 32px;
+                    // a narrow panel has room for one column, with lower rows
+                    property <bool> two: zone.width >= 1100px;
+                    KeyList { keys: Vm.settings-keys; from: 0; to: parent.two ? 7 : 99; line-h: parent.two ? 72px : 50px; }
+                    if self.two: KeyList { keys: Vm.settings-keys; from: 7; to: 99; }
+                }
+                if r.kind == 1 || r.kind == 2: SRow { vm: r; fid: r.kind == 1 ? r.fid : ""; zone: "settings/list"; }
+            }
+        }
     }
 }

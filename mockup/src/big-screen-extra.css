@@ -97,20 +97,47 @@ button.me:focus { background: #F4F2EE; color: #0B0B0F; outline: 4px solid #FF5A3
 .syncrow .scount { font-variant-numeric: tabular-nums; }
 .syncrow .bar { grid-column: 1 / 3; }
 .syncrow.done { color: #F4F2EE; }
-/* settings */
-.settings { position: absolute; inset: 96px 80px 0 80px; padding-top: 16px; }
-.settings h1 { font-size: 44px; line-height: 56px; font-weight: 800; }
-.slist { position: absolute; left: -12px; top: 84px; bottom: 0; width: 964px; padding: 0 12px 80px; box-sizing: border-box; }
-.slist h2, .skeys h2 { margin: 26px 0 8px; font-size: 22px; line-height: 28px; font-weight: 600; color: #8E8A82; }
-.slist h2:first-child { margin-top: 0; }
-.srow { display: flex; align-items: center; gap: 16px; width: 100%; height: 68px; padding: 0 18px; border-radius: 8px; box-sizing: border-box; font-weight: 600; text-align: left; }
+/* settings (redesigned 2026-12-22): the categories on the left, the open one's panel on the right */
+.settings { position: absolute; inset: 96px 80px 0 80px; }
+.settings h1 { position: absolute; left: 0; top: 12px; font-size: 44px; line-height: 64px; font-weight: 800; }
+.scats { position: absolute; left: 0; top: 96px; width: 340px; }
+.scat { display: flex; align-items: center; gap: 18px; width: 100%; height: 64px; margin-bottom: 8px; padding: 0 20px; border-radius: 12px; box-sizing: border-box; font-size: 26px; font-weight: 600; color: #D6D2CA; text-align: left; white-space: nowrap; }
+.scat .sic { color: #B9B4AA; }
+.sic { width: 28px; height: 28px; flex: none; }
+.scat.on { background: #2B2B33; color: #F4F2EE; }
+.scat.on .sic { color: #FF5A3C; }
+.scat:focus { background: #F4F2EE; color: #0B0B0F; }
+.scat:focus .sic { color: #0B0B0F; }
+.spanel { position: absolute; left: 372px; top: 96px; width: 1240px; max-height: 848px; display: flex; flex-direction: column; border-radius: 20px; background: #17171C; box-sizing: border-box; padding: 28px 0 12px; }
+.spanel h2 { padding: 0 36px; margin: 0 0 16px; font-size: 38px; line-height: 56px; font-weight: 800; color: #F4F2EE; }
+.sbody { padding: 0 28px 16px; }
+.srow { display: flex; align-items: center; gap: 18px; width: 100%; height: 84px; padding: 0 24px; border-radius: 12px; box-sizing: border-box; background: #23232B; font-size: 28px; font-weight: 600; text-align: left; }
+.srow + .srow, .stiles + .srow { margin-top: 10px; }
 .srow .rtitle { flex: 1; }
-.srow .rside { color: #B9B4AA; font-weight: 400; }
-.srow.info { font-weight: 400; color: #B9B4AA; }
+.srow .rside { font-size: 24px; color: #D6D2CA; font-weight: 400; }
+.srow .rside.warn { color: #FF8A72; font-weight: 600; }
+.srow.info { background: none; font-weight: 400; }
 .srow:focus { background: #F4F2EE; color: #0B0B0F; }
 .srow:focus .rside { color: #3A3833; }
-.skeys { position: absolute; left: 1060px; right: 0; top: 84px; }
-.skeys h2 { margin-top: 0; }
+.srow:focus .rside.warn { color: #D13A2A; }
+.switch { position: relative; width: 72px; height: 40px; border-radius: 20px; background: #4A4A55; flex: none; }
+.switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 32px; height: 32px; border-radius: 50%; background: #FFFFFF; }
+.switch.on { background: #FF5A3C; }
+.switch.on::after { left: 36px; }
+.srow:focus .switch:not(.on) { background: #8E8A82; }
+.spill { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px 0 22px; border-radius: 24px; background: #3A3A45; color: #F4F2EE; font-size: 24px; }
+.spill .sic { width: 22px; height: 22px; }
+.srow:focus .spill { background: #0B0B0F; }
+.sstate { display: flex; align-items: center; gap: 16px; height: 56px; padding-left: 8px; margin-bottom: 10px; font-size: 28px; font-weight: 600; }
+.sstate i { width: 16px; height: 16px; border-radius: 50%; background: #5DCAA5; }
+.stiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.stile { height: 132px; padding: 0 24px; border-radius: 12px; background: #23232B; display: flex; flex-direction: column; justify-content: center; }
+.stile b { font-size: 44px; line-height: 56px; font-weight: 800; }
+.stile span { font-size: 24px; color: #D6D2CA; }
+.skeylist { padding: 0 8px; columns: 2; column-gap: 32px; font-size: 24px; }
+.skeylist div { display: flex; align-items: center; height: 72px; break-inside: avoid; }
+.kcap { width: 250px; flex: none; }
+.kcap kbd { display: inline-block; min-width: 52px; height: 44px; line-height: 44px; padding: 0 16px; border-radius: 10px; box-sizing: border-box; background: #3A3A45; font: inherit; line-height: 44px; font-weight: 600; text-align: center; }
 /* no internet bar, and a stream that will not play */
 #offbar { display: none; position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 48px; line-height: 48px; padding: 0 80px; background: #2A1A12; color: #FFB59E; font-size: 20px; font-weight: 600; }
 .offline #offbar { display: block; }

@@ -1,6 +1,6 @@
 // Everything the screens show, filled by Rust (src/controller.rs on sample data now,
 // the app part later). One global so every screen reads its own part directly.
-import { PosterVM, PosterRowVM, WideVM, RowVM, HeroVM, TabVM, CatVM, ChanRowVM, PreviewVM, EpisodeVM, DetailVM, KeyVM, KeyRowVM, ResVM, PBtnVM, KeyHelpVM, PlayerVM, SRowVM, SyncRowVM, ProviderVM, MRowVM } from "models.slint";
+import { PosterVM, PosterRowVM, WideVM, RowVM, HeroVM, TabVM, CatVM, ChanRowVM, PreviewVM, EpisodeVM, DetailVM, KeyVM, KeyRowVM, ResVM, PBtnVM, KeyHelpVM, PlayerVM, SRowVM, SCatVM, STileVM, SyncRowVM, ProviderVM, MRowVM } from "models.slint";
 
 export global Vm {
     // which screen: home, live, movies, series, mylist, detail, search, settings, login, sync, expired,
@@ -91,7 +91,10 @@ export global Vm {
     in property <[PBtnVM]> error-buttons;
 
     // settings
+    in property <[SCatVM]> settings-cats;
+    in property <string> settings-title;
     in property <[SRowVM]> settings-rows;
+    in property <[STileVM]> settings-tiles;
     in property <[KeyHelpVM]> settings-keys;
 
     // the Providers screen (PC addition)

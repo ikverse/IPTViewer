@@ -12,7 +12,7 @@ use slint::Image;
 use crate::search;
 use crate::{
     AppWindow, CatVM, ChanRowVM, DetailVM, EpisodeVM, Events, HeroVM, KeyHelpVM, KeyRowVM, KeyVM, Nav, PBtnVM,
-    PlayerVM, ProviderVM, PosterRowVM, PosterVM, PreviewVM, QualVM, ResVM, RowVM, SRowVM, SyncRowVM, TabVM, Vm, WideVM, Api, T,
+    PlayerVM, ProviderVM, PosterRowVM, PosterVM, PreviewVM, QualVM, ResVM, RowVM, SCatVM, SRowVM, STileVM, SyncRowVM, TabVM, Vm, WideVM, Api, T,
     MCardVM, MChanVM, MRowVM,
 };
 use iptviewer_core::matches;
@@ -76,6 +76,31 @@ const ACCOUNT_FIDS: [&str; 6] = ["account/ac-email", "account/ac-pass", "account
 const EXPIRED_FIDS: [&str; 2] = ["expired/go:sync", "expired/go:login"];
 /// The player's time bar, which takes the focus (Up from the buttons) and the mouse.
 pub const SEEK_FID: &str = "player/pl:seekbar";
+/// Settings: its categories, in order (id, title; the id names the icon too).
+const SETTINGS_CATS: [(&str, &str); 8] = [
+    ("account", "Account"),
+    ("provider", "Provider"),
+    ("display", "Display"),
+    ("live", "Live TV"),
+    ("playback", "Playback"),
+    ("library", "Library"),
+    ("shortcuts", "Shortcuts"),
+    ("about", "About"),
+];
+
+/// 17208 -> "17,208"
+fn thousands(n: usize) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The player's Settings button, at the right end of the controls.
 pub const SETTINGS_FID: &str = "player/pl:panel:settings";
 /// The player's mute button and volume bar, just before Settings (2026-12-18).
@@ -385,6 +410,8 @@ pub struct Controller {
     pub q: String,
     kb: String,
     confirm: Option<String>,
+    /// Settings: the category whose panel is open (SETTINGS_CATS)
+    settings_cat: &'static str,
     /// Settings › Import: a file was chosen; what it will add (a second press imports)
     import_offer: Option<String>,
     /// the saved providers (the Providers screen)
@@ -481,6 +508,7 @@ impl Controller {
             confirm: None,
             import_offer: None,
             providers: vec![],
+            settings_cat: SETTINGS_CATS[0].0,
             edit_for: None,
             edit_busy: false,
             account_busy: false,
@@ -734,7 +762,60 @@ impl Controller {
             self.update_preview(&a[5..]);
         } else if scope_of(fid) == "live" {
             self.preview_hint();
+        } else if let Some(c) = a.strip_prefix("scat:") {
+            // the keys open each category they reach; the mouse opens one with a click
+            if self.keys_mode {
+                self.open_settings_cat(c);
+            }
         }
+    }
+
+    /// Settings: open a category's panel, from its top. False when it was open already.
+    fn open_settings_cat(&mut self, id: &str) -> bool {
+        let Some((c, _)) = SETTINGS_CATS.iter().find(|c| c.0 == id) else { return false };
+        if self.screen != "settings" || self.settings_cat == *c {
+            return false;
+        }
+        self.settings_cat = c;
+        self.confirm = None;
+        self.import_offer = None;
+        self.render_screen(true);
+        true
+    }
+
+    /// Settings: from the categories into the open panel, onto its first setting.
+    fn enter_settings_panel(&mut self) {
+        use slint::Model;
+        let ui_ = self.ui();
+        let first = ui_.global::<Vm>().get_settings_rows().iter().find(|r| !r.fid.is_empty()).map(|r| r.fid.to_string());
+        if let Some(f) = first {
+            self.set_focus(&f);
+        }
+    }
+
+    fn in_settings_panel(&self) -> bool {
+        self.screen == "settings" && self.p.is_none() && !self.menu && scope_of(&self.focused) == "settings" && !act_of(&self.focused).starts_with("scat:")
+    }
+
+    /// The arrows on Settings: Right goes from a category into its panel, Left back to it;
+    /// Up and Down never cross between the two. True when the key was used here.
+    fn settings_key(&mut self, d: Dir) -> bool {
+        if self.screen != "settings" || self.p.is_some() || self.menu || scope_of(&self.focused) != "settings" || !self.alive_focus() {
+            return false;
+        }
+        let in_panel = self.in_settings_panel();
+        match d {
+            Dir::Right if !in_panel => self.enter_settings_panel(),
+            Dir::Left if in_panel => {
+                self.focus_act(Some(&format!("scat:{}", self.settings_cat)));
+            }
+            Dir::Up | Dir::Down => {
+                let best = self.reg.borrow().best_in_direction(&self.scopes(), &self.focused, d);
+                return best.is_some_and(|b| scope_of(&b) == "settings" && act_of(&b).starts_with("scat:") == in_panel);
+            }
+            _ => {}
+        }
+        true
     }
 
     fn blur(&mut self) {
@@ -1062,7 +1143,7 @@ impl Controller {
             self.preview_hint();
         }
         if let Some(d) = dir {
-            if self.live_panel_key(d) {
+            if self.live_panel_key(d) || self.settings_key(d) {
                 return true;
             }
             // the banner turns from its ends: Left on Play, Right on Add to my list
@@ -1239,6 +1320,11 @@ impl Controller {
                 }
             }
             "back" => self.back(),
+            "scat" => {
+                if !self.open_settings_cat(&arg) {
+                    self.enter_settings_panel();
+                }
+            }
             "refresh" => {
                 // a second press while it runs does nothing
                 if self.refresh != 1 {
@@ -1604,6 +1690,9 @@ impl Controller {
             }
         }
         self.edit_busy = false;
+        if screen == "settings" {
+            self.settings_cat = SETTINGS_CATS[0].0;
+        }
         // the account screen opens empty of messages, and never keeps a password
         if screen == "account" || self.screen == "account" {
             self.account_reset_form();
@@ -1802,6 +1891,10 @@ impl Controller {
                     return;
                 }
             }
+        }
+        // Settings: from a panel back to the categories
+        if self.keys_mode && self.in_settings_panel() && self.focus_act(Some(&format!("scat:{}", self.settings_cat))) {
+            return;
         }
         let Some(h) = self.hist.pop() else {
             if self.screen != "home" {
@@ -2975,68 +3068,84 @@ impl Controller {
         }
     }
 
+    /// Settings (redesigned 2026-12-22): the categories, and the open one's panel.
     fn render_settings(&mut self, vm: &Vm, al: &mut Alive) {
+        let cat = self.settings_cat;
+        let cats: Vec<SCatVM> = SETTINGS_CATS.iter().map(|(id, t)| SCatVM { fid: al.id("settings", &format!("scat:{id}"), ""), title: ss(t), icon: ss(id), on: *id == cat }).collect();
+        vm.set_settings_title(ss(SETTINGS_CATS.iter().find(|c| c.0 == cat).map(|c| c.1).unwrap_or_default()));
+        vm.set_settings_cats(model(cats));
         let mut rows = vec![];
-        let h = |t: &str| SRowVM { kind: 0, title: ss(t), ..Default::default() };
         let info = |t: &str, v: &str| SRowVM { kind: 2, title: ss(t), side: ss(v), ..Default::default() };
-        let row = |al: &mut Alive, act: &str, t: &str, v: String| SRowVM { kind: 1, fid: al.id("settings", act, ""), title: ss(t), side: ss(v), ..Default::default() };
-        let conf = |k: &str| if self.confirm.as_deref() == Some(k) { "Press again to clear".to_string() } else { String::new() };
-        // the IPTViewer account (not in the mockup, 2026-12-19)
-        rows.push(h("Account"));
-        match self.facts.sync_email.clone() {
-            None => rows.push(row(al, "go:account", "Sync across devices", "Off".into())),
-            Some(email) => {
-                rows.push(info("Signed in as", &email));
-                rows.push(info(self.facts.sync_line.as_deref().unwrap_or("Not synced yet"), ""));
-                rows.push(row(al, "acsync", "Sync now", String::new()));
-                let out = if self.confirm.as_deref() == Some("acout") { "Press again to sign out".to_string() } else { String::new() };
-                rows.push(row(al, "acout", "Sign out of sync", out));
+        let row = |al: &mut Alive, act: &str, icon: &str, t: &str, v: &str| SRowVM { kind: 1, fid: al.id("settings", act, ""), icon: ss(icon), title: ss(t), side: ss(v), warn: v.starts_with("Press again"), ..Default::default() };
+        let set = |al: &mut Alive, k: &str, t: &str| {
+            let v = self.lib.setting(k);
+            let switch = matches!(k, "autoskip" | "matches");
+            SRowVM { look: if switch { 1 } else { 2 }, on: v == "On", ..row(al, &format!("set:{k}"), "", t, &v) }
+        };
+        let conf = |k: &str| if self.confirm.as_deref() == Some(k) { "Press again to clear" } else { "" };
+        match cat {
+            // the IPTViewer account (not in the mockup, 2026-12-19)
+            "account" => match self.facts.sync_email.clone() {
+                None => rows.push(row(al, "go:account", "refresh", "Sync across devices", "Off")),
+                Some(email) => {
+                    rows.push(info("Signed in as", &email));
+                    rows.push(info(self.facts.sync_line.as_deref().unwrap_or("Not synced yet"), ""));
+                    rows.push(row(al, "acsync", "refresh", "Sync now", ""));
+                    let out = if self.confirm.as_deref() == Some("acout") { "Press again to sign out" } else { "" };
+                    rows.push(row(al, "acout", "signout", "Sign out of sync", out));
+                }
+            },
+            "provider" => {
+                rows.push(SRowVM { kind: 3, title: ss(self.facts.account.as_deref().unwrap_or("Active until 14 June 2027")), ..Default::default() });
+                rows.push(SRowVM { kind: 4, ..Default::default() });
+                let synced = match self.facts.last_synced.as_deref().unwrap_or("Today 20:58") {
+                    "Never" => "Last synced never".to_string(),
+                    l => iptviewer_core::labels::synced_line(l),
+                };
+                rows.push(row(al, "refresh", "refresh", "Refresh catalogue now", &synced));
+                rows.push(row(al, "signout", "signout", "Sign out", ""));
             }
-        }
-        rows.push(h("Provider"));
-        rows.push(info("Account", self.facts.account.as_deref().unwrap_or("Active until 14 June 2027")));
-        let synced = self.facts.last_synced.clone().unwrap_or_else(|| "Today 20:58".into());
-        rows.push(info("Last synced", &format!("{synced} · {} channels · {} movies · {} series", self.cat.stations.len(), self.cat.movies.len(), self.cat.series.len())));
-        rows.push(row(al, "refresh", "Refresh catalogue now", String::new()));
-        rows.push(row(al, "signout", "Sign out", String::new()));
-        rows.push(h("Display"));
-        rows.push(row(al, "set:textsize", "Text size", self.lib.setting("textsize")));
-        // Live TV › Matches on or off (PC addition, 2026-12-18)
-        rows.push(h("Live TV"));
-        let mut m = row(al, "set:matches", "Matches", self.lib.setting("matches"));
-        m.sub = "Football matches on beIN, in Live TV".into();
-        rows.push(m);
-        rows.push(h("Playback"));
-        rows.push(row(al, "set:autoskip", "Skip intro automatically", self.lib.setting("autoskip")));
-        rows.push(row(al, "set:audio", "Preferred audio", self.lib.setting("audio")));
-        rows.push(row(al, "set:subs", "Subtitles by default", self.lib.setting("subs")));
-        rows.push(h("Library"));
-        rows.push(row(al, "confirm:history", "Clear watch history", conf("history")));
-        rows.push(row(al, "confirm:marks", "Clear skip marks", conf("marks")));
-        rows.push(row(al, "export", "Export settings", "To a file".into()));
-        match &self.import_offer {
-            Some(what) => {
-                rows.push(row(al, "import", "Import settings", "Press again to import".into()));
-                // one line per provider (and one for the settings): the parts are " · "-joined
-                for line in what.split(" · ") {
-                    rows.push(info(line, ""));
+            "display" => rows.push(set(al, "textsize", "Text size")),
+            // Matches on or off (PC addition, 2026-12-18)
+            "live" => rows.push(SRowVM { sub: "Football matches on beIN, in Live TV".into(), ..set(al, "matches", "Matches") }),
+            "playback" => {
+                rows.push(set(al, "autoskip", "Skip intro automatically"));
+                rows.push(set(al, "audio", "Preferred audio"));
+                rows.push(set(al, "subs", "Subtitles by default"));
+            }
+            "library" => {
+                rows.push(row(al, "confirm:history", "clear", "Clear watch history", conf("history")));
+                rows.push(row(al, "confirm:marks", "clear", "Clear skip marks", conf("marks")));
+                rows.push(row(al, "export", "export", "Export settings", "To a file"));
+                match &self.import_offer {
+                    Some(what) => {
+                        rows.push(row(al, "import", "import", "Import settings", "Press again to import"));
+                        // one line per provider (and one for the settings): the parts are " · "-joined
+                        for line in what.split(" · ") {
+                            rows.push(info(line, ""));
+                        }
+                    }
+                    None => rows.push(row(al, "import", "import", "Import settings", "From a file")),
                 }
             }
-            None => rows.push(row(al, "import", "Import settings", "From a file".into())),
-        }
-        rows.push(h("About"));
-        rows.push(info("Version", self.facts.version.as_deref().unwrap_or("0.1 (sample data)")));
-        // auto update (not in the mockup, 2026-12-21)
-        if let Some(line) = &self.facts.update_line {
-            match (&self.facts.update_ready, &self.facts.update_manual) {
-                (Some(v), _) => rows.push(row(al, "update", "Restart to update", format!("Version {v} is ready"))),
-                (None, Some(v)) => rows.push(row(al, "update", &format!("Get version {v}"), "Opens the download page".into())),
-                (None, None) => rows.push(row(al, "update", "Check for updates", line.clone())),
+            "shortcuts" => rows.push(SRowVM { kind: 5, ..Default::default() }),
+            _ => {
+                rows.push(info("Version", self.facts.version.as_deref().unwrap_or("0.1 (sample data)")));
+                // auto update (not in the mockup, 2026-12-21)
+                if let Some(line) = &self.facts.update_line {
+                    match (&self.facts.update_ready, &self.facts.update_manual) {
+                        (Some(v), _) => rows.push(row(al, "update", "refresh", "Restart to update", &format!("Version {v} is ready"))),
+                        (None, Some(v)) => rows.push(row(al, "update", "import", &format!("Get version {v}"), "Opens the download page")),
+                        (None, None) => rows.push(row(al, "update", "refresh", "Check for updates", line)),
+                    }
+                }
+                // the credit TVmaze's licence asks for (CC BY-SA)
+                rows.push(info("Series posters from TVmaze.com (CC BY-SA)", ""));
             }
         }
-        // the credit TVmaze's licence asks for (CC BY-SA)
-        rows.push(info("Series posters from TVmaze.com (CC BY-SA)", ""));
-        self.auto_screen = Some("settings/refresh".into());
+        let tile = |n: usize, l: &str| STileVM { value: ss(thousands(n)), label: ss(l) };
+        vm.set_settings_tiles(model(vec![tile(self.cat.stations.len(), "Channels"), tile(self.cat.movies.len(), "Movies"), tile(self.cat.series.len(), "Series")]));
+        self.auto_screen = Some(format!("settings/scat:{cat}"));
         let keys = [
             ("Space or K", "Play / pause"),
             ("← →", "Back / forward 10 seconds"),

@@ -321,9 +321,41 @@ fn menu_and_settings(t: &T) {
     t.press(Key::DownArrow);
     t.press(Key::Return);
     assert_eq!(t.vm().get_screen(), "settings");
+    // the categories on the left: the keys open each one they reach
+    assert_eq!(t.focus(), "settings/scat:account");
+    t.press(Key::DownArrow);
+    assert_eq!(t.focus(), "settings/scat:provider");
+    assert_eq!(t.vm().get_settings_title(), "Provider");
+    // Right goes into the panel, Up and Down stay in it, Left and Back return
+    t.press(Key::RightArrow);
     assert_eq!(t.focus(), "settings/refresh");
+    t.press(Key::DownArrow);
+    assert_eq!(t.focus(), "settings/signout");
+    t.press(Key::DownArrow);
+    assert_eq!(t.focus(), "settings/signout", "the panel's end is the end");
+    t.press(Key::LeftArrow);
+    assert_eq!(t.focus(), "settings/scat:provider");
+    t.press(Key::Return);
+    assert_eq!(t.focus(), "settings/refresh", "Enter goes into the panel too");
+    t.press(Key::Escape);
+    assert_eq!(t.focus(), "settings/scat:provider");
+    assert_eq!(t.vm().get_screen(), "settings");
+    // a category with nothing to press: Right stays
+    t.act("scat:shortcuts");
+    t.app.with(|c| c.focus_default());
+    t.press(Key::RightArrow);
+    assert_eq!(t.focus(), "settings/scat:shortcuts");
+    // a click opens a category, and the pointer passing over one does not
+    let (x, y, w, h) = t.app.rect_of("settings/scat:live").unwrap();
+    t.stage.hover(x + w / 2.0, y + h / 2.0);
+    assert_eq!(t.vm().get_settings_title(), "Shortcuts");
+    t.stage.click(x + w / 2.0, y + h / 2.0);
+    assert_eq!(t.vm().get_settings_title(), "Live TV");
+    assert!(t.vm().get_settings_rows().iter().any(|r| r.title == "Matches" && r.look == 1 && r.on));
+    t.act("scat:playback");
     t.act("set:audio");
     assert!(t.vm().get_settings_rows().iter().any(|r| r.title == "Preferred audio" && r.side == "English"));
+    t.act("scat:library");
     t.act("confirm:history");
     assert!(t.vm().get_settings_rows().iter().any(|r| r.side == "Press again to clear"));
 }
@@ -1104,7 +1136,12 @@ fn providers_and_settings(t: &T) {
 
     // Settings: no TMDB key any more (version 3); About credits TVmaze
     t.app.with(|c| c.go("settings", None, false));
-    let rows: Vec<String> = t.vm().get_settings_rows().iter().map(|r| r.title.to_string()).collect();
+    let mut rows: Vec<String> = vec![];
+    for i in 0..t.vm().get_settings_cats().row_count() {
+        let c = t.vm().get_settings_cats().row_data(i).unwrap();
+        t.act(act_of(&c.fid));
+        rows.extend(t.vm().get_settings_rows().iter().map(|r| r.title.to_string()));
+    }
     assert!(!rows.iter().any(|r| r.contains("TMDB") || r == "Posters"), "{rows:?}");
     assert!(rows.iter().any(|r| r == "Series posters from TVmaze.com (CC BY-SA)"), "{rows:?}");
     t.press(Key::DownArrow);
@@ -1142,8 +1179,8 @@ fn account_screen(t: &T) {
     let rows = || t.vm().get_settings_rows().iter().map(|r| (r.title.to_string(), r.side.to_string())).collect::<Vec<_>>();
     t.app.with(|c| c.go("settings", None, false));
     t.stage.settle();
-    assert_eq!(rows()[..2], [("Account".to_string(), String::new()), ("Sync across devices".to_string(), "Off".to_string())]);
-    assert_eq!(t.focus(), "settings/refresh", "Settings still starts on Refresh catalogue now");
+    assert_eq!(rows(), [("Sync across devices".to_string(), "Off".to_string())]);
+    assert_eq!(t.focus(), "settings/scat:account", "Settings starts on its first category");
     click_fid(t, "settings/go:account");
     assert_eq!(t.vm().get_screen(), "account");
     assert_eq!(t.focus(), "account/ac-email", "it starts on the email");

@@ -246,7 +246,22 @@ export struct PlayerVM {
     flash-paused: bool,
 }
 
-// Settings list: kind 0 group heading, 1 row you can press, 2 information row
+// Settings (redesigned 2026-12-22): a category of the list on the left
+export struct SCatVM {
+    fid: string,
+    title: string,
+    icon: string,
+    on: bool,               // its panel is the one open
+}
+
+// Settings › Provider: a number tile (Channels, Movies, Series)
+export struct STileVM {
+    value: string,
+    label: string,
+}
+
+// The open category's panel: kind 1 row you can press, 2 information row, 3 the line with
+// the green dot, 4 the number tiles, 5 the keyboard shortcuts
 export struct SRowVM {
     kind: int,
     fid: string,
@@ -254,6 +269,10 @@ export struct SRowVM {
     side: string,
     // a second line under the title (Settings › Matches), "" for none
     sub: string,
+    icon: string,           // "" for none
+    look: int,              // `side` as: 0 text, 1 a switch (`on`), 2 a pill
+    on: bool,
+    warn: bool,             // "Press again to …"
 }
 
 // A row of the Providers screen (PC addition): one saved provider.

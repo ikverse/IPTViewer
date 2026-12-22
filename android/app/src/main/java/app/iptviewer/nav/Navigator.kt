@@ -130,6 +130,9 @@ class Navigator(start: List<Route> = listOf(Route.Home)) {
 
     val current: Route get() = stack.last()
 
+    /** The open screen's own step back, tried first (Settings: from a category's panel back to the categories). True: it did something. */
+    var stepBack: (() -> Boolean)? = null
+
     /** Opens a screen on top of this one. */
     fun go(route: Route) {
         if (route == current) return
@@ -155,6 +158,7 @@ class Navigator(start: List<Route> = listOf(Route.Home)) {
     }
 
     fun back(): BackResult {
+        if (stepBack?.invoke() == true) return BackResult.MOVED
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
             return BackResult.MOVED

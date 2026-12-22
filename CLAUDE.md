@@ -12,6 +12,7 @@ final. The Samsung TV version is next (`docs/samsung-tv.md`), then Android / Goo
 - **The mockup is the exact reference.** `mockup/index.html` (big screen) and
   `mockup/phone.html` (phone) were approved on 2026-12-13. Every app must look and behave
   exactly like them, at the same quality: same layout, colours, font, wording, focus style.
+  Settings was redesigned in both pages and every app on 2026-12-22, at the user's request.
 - **Where the PC app differs from the mockup, the PC app is the reference.** The user
   changed Home, removed the guide and added tile buttons and player buttons and panels
   during the PC build and left the mockup as it is. `docs/features.md` marks these "Not in

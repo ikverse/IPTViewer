@@ -101,10 +101,14 @@ fn shape(win_w: u32, win_h: u32) {
     let (bx, _, bw, _) = app.rect_of(&list_fid).unwrap();
     assert!(px + pw < ex + 12.0 && bx + bw < ex + 12.0, "{tag}: the buttons stay left of the episodes ({bx}+{bw} vs {ex})");
 
-    // Settings: the list runs to the bottom
+    // Settings: every category's panel sits beside the list, inside the stage
     act("go:settings");
-    let (sx, sy, sw, sh) = app.zone_rect("settings/list").unwrap();
-    assert!((sy + sh - h).abs() < 1.0 && sx + sw < w - 80.0 - 500.0, "{tag}: settings list");
+    for c in ["account", "provider", "display", "live", "playback", "library", "shortcuts", "about"] {
+        act(&format!("scat:{c}"));
+        let (rx, ry, rw, rh) = app.rect_of("settings/scat:about").unwrap();
+        let (sx, sy, sw, sh) = app.zone_rect("settings/list").unwrap();
+        assert!(ry + rh < h && rx + rw < sx && sx + sw <= w - 80.0 + 1.0 && sy + sh < h, "{tag}: settings {c}");
+    }
 
     // the profile menu stays on the right edge
     act("menu");

@@ -18,7 +18,7 @@ export default async ({ open, key, shot, sleep, check }) => {
   await check('a filter keeps only its competition', `[...document.querySelectorAll('#live .mcomp')].every(x => x.textContent === document.querySelector('#live .mfilt.on').textContent)`);
   await shot('matches-03-filter');
   await open('?start=settings' + C);
-  await check('Settings has Live TV › Matches with its line', `[...document.querySelectorAll('.srow.two')].some(r => r.textContent.includes('Football matches on beIN, in Live TV') && r.textContent.includes('On'))`);
-  await key('ArrowDown', 7); await sleep(200);
+  await key('ArrowDown', 3); await key('ArrowRight'); await sleep(200);
+  await check('Settings has Live TV › Matches with its line', `[...document.querySelectorAll('.srow.two')].some(r => r.textContent.includes('Football matches on beIN, in Live TV') && !!r.querySelector('.switch.on'))`);
   await shot('matches-04-settings');
 };

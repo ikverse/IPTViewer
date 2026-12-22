@@ -22,7 +22,15 @@ export default async ({ open, key, type, ev, shot, sleep, check }) => {
   await shot('auth-05-expired');
   await open('?start=settings&clock=Sat 12 Dec · 21:04');
   await shot('settings-01');
-  await check('starts on Refresh catalogue now', `document.activeElement.textContent.trim() === 'Refresh catalogue now'`);
+  const at = t => `document.activeElement.textContent.trim().startsWith('${t}')`;
+  const open_ = t => `document.querySelector('#settings .spanel h2').textContent === '${t}'`;
+  await check('starts on the first category', at('Account') + ' && ' + open_('Account'));
+  await key('ArrowDown');
+  await check('Down opens the next category', at('Provider') + ' && ' + open_('Provider'));
+  await key('ArrowRight');
+  await shot('settings-01a-provider');
+  await check('Right goes into its panel', at('Refresh catalogue now') + ` && document.activeElement.textContent.includes('Last synced today at 20:58')`);
+  await check('the library in three tiles', `[...document.querySelectorAll('#settings .stile')].map(x => x.lastChild.textContent).join() === 'Channels,Movies,Series' && [...document.querySelectorAll('#settings .stile b')].every(x => /^[1-9]/.test(x.textContent))`);
   // it refreshes in the background: Settings stays, the top bar's refresh button shows how it goes
   await key('Enter'); await sleep(300);
   await check('the refresh button turns', `document.querySelector('#topbar .rf').classList.contains('busy') && !document.querySelector('#settings').hidden`);
@@ -31,8 +39,27 @@ export default async ({ open, key, type, ev, shot, sleep, check }) => {
   await check('then shows a tick and says so', `document.querySelector('#topbar .rf').classList.contains('ok') && document.querySelector('#toast').textContent === 'Catalogue updated'`);
   await shot('settings-01c-refreshed');
   await check('the profile menu has no Refresh catalogue', `(() => { const m = document.querySelector('#topbar .me'); return !!m && !!document.querySelector('#topbar .rf + .me'); })()`);
-  await key('ArrowDown', 8); await key('Enter'); await sleep(200); // 8: past Live TV › Matches
+  await key('ArrowDown', 5);
+  await check('Down stops at the end of the panel', at('Sign out'));
+  await key('Escape');
+  await check('Back returns to the categories', at('Provider') + ` && !document.querySelector('#settings').hidden`);
+  await key('ArrowDown', 3); await key('Enter');
+  await check('OK goes into the panel, on a switch', at('Skip intro automatically') + ` && !document.activeElement.querySelector('.switch.on')`);
+  await key('Enter'); await sleep(200);
+  await check('OK turns the switch on and stays there', at('Skip intro automatically') + ` && !!document.activeElement.querySelector('.switch.on')`);
+  await shot('settings-01d-playback');
+  await key('ArrowLeft'); await key('ArrowDown'); await key('ArrowRight'); await key('Enter'); await sleep(200);
   await check('Press again to clear', `/Press again/.test(document.activeElement.textContent)`);
+  await shot('settings-01e-library');
+  await key('ArrowLeft'); await key('ArrowDown', 3);
+  await check('the last category is About, nothing cut off', at('About') + ` && (b => b.scrollHeight <= b.clientHeight)(document.querySelector('#settings .sbody'))`);
+  await shot('settings-01f-about');
+  await key('ArrowRight'); await key('Enter'); await sleep(300); await key('Escape'); await sleep(300);
+  await check('back from Diagnostics: About is still open', at('About') + ' && ' + open_('About'));
+  await key('ArrowUp', 8);
+  await check('Up from the first category reaches the top menu', `!!document.activeElement.closest('#topbar')`);
+  await key('ArrowDown');
+  await check('Down returns to the categories', `document.activeElement.classList.contains('scat')`);
   await ev('window.__setOnline(false)'); await sleep(400);
   await shot('settings-02-offline');
   await check('no-internet bar', `document.querySelector('#offbar').classList.contains('show')`);
