@@ -191,12 +191,16 @@ fn fetch(c: &Arc<Client>, report: &(dyn Fn(Report) + Send + Sync)) -> Result<Pro
                 SyncRow::Waiting
             };
         }
-        // a report only when what the screen shows changes (MB with one decimal)
-        let tenth = |r: SyncRow| match r {
-            SyncRow::Downloading(b) => SyncRow::Downloading(b * 10 / (1024 * 1024)),
-            r => r,
+        // a report only when what the screen shows changes (MB with one decimal, rounded as
+        // the screen rounds it: rounding down here left an old number standing)
+        let same = |a: SyncRow, b: SyncRow| match (a, b) {
+            (SyncRow::Downloading(a), SyncRow::Downloading(b)) => {
+                let mb = |n: u64| format!("{:.1}", n as f64 / (1024.0 * 1024.0));
+                mb(a) == mb(b)
+            }
+            (a, b) => a == b,
         };
-        if rows.map(tenth) != shown.map(tenth) {
+        if !rows.iter().zip(&shown).all(|(a, b)| same(*a, *b)) {
             shown = rows;
             report(Report::Progress(rows));
         }

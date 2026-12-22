@@ -140,7 +140,17 @@ fn several_providers_each_with_their_own_lists() {
     assert_eq!(t.secrets.entries(), vec!["IPTViewer/provider/p1".to_string()]);
     assert_eq!(rows(&t).len(), 1);
     let list = std::fs::read_to_string(t.paths.providers_list()).unwrap();
-    assert!(!list.contains("Holiday flat"), "{list}");
+    let v: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let names: Vec<&str> = v["providers"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["Home"]);
+    // only a note of the removal stays, for the account's other devices: no address or login
+    let notes = v["removed"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{list}");
+    assert_eq!((notes[0]["name"].as_str(), notes[0]["removed"].as_bool()), (Some("Holiday flat"), Some(true)));
+    for k in ["server", "username", "password"] {
+        assert!(notes[0][k].as_str().unwrap_or("").is_empty(), "the note holds a {k}");
+    }
+    assert!(!list.contains(&s2.address()) && !list.contains(PASS));
 
     // removing the last one: Sign in, with nothing to go back to
     t.act("provdel:p1");
