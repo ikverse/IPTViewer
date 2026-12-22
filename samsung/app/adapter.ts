@@ -33,6 +33,8 @@ export function clock(sec: number): string {
 }
 
 const year = () => new Date().getFullYear();
+/** Today, in days since 1970-01-01, local. */
+const today = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000); };
 const kindOf = (id: string): TitleKind => (id.charAt(0) === "s" ? "series" : "movie");
 const isChannel = (id: string) => /^st/.test(id);
 /** The movie or series a position key belongs to: "s3:2:5" → "s3". */
@@ -188,7 +190,7 @@ export function screenBrain(x: AdapterParts): Brain {
     home: async (): Promise<Home> => {
       await ready();
       if (!account.summary) return { banner: [], rows: [] };
-      const h = await core.home(year());
+      const h = await core.home(today());
       return {
         banner: h.banner.map((b) => ({ id: b.id, title: b.title, kicker: b.kicker, meta: b.meta, color: b.colour, poster: pic(b.id, "movie", b.title, b.poster), listed: b.listed })),
         rows: h.rows.map((r): HomeRow =>

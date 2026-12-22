@@ -83,11 +83,11 @@ fn tags(t: &iptviewer_core::Tags) -> Tags {
     ])
 }
 
-/// Home's catalogue rows for this year (recently added Arabic and English movies and series,
+/// Home's catalogue rows for today (recently added Arabic and English movies and series,
 /// then the Ramadan and Top rated suggestions). Empty rows are left out by the screens. Home
 /// differs from the mockup here, by the user's choice (2026-12-14).
-pub fn home_rows(year: i32) -> Vec<HomeRow> {
-    iptviewer_ui::sample::home_rows(&year.to_string())
+pub fn home_rows(day: i64) -> Vec<HomeRow> {
+    iptviewer_ui::sample::home_rows(day)
 }
 
 /// The "Try a search" suggestions, with this year in place of 2026 (the core's list).
@@ -113,8 +113,9 @@ pub enum Owner {
     Channel,
 }
 
-/// `fav_channels`: keys of the favourite channels. `year`: for the Home rows.
-pub fn convert(cat: &Catalog, fav_channels: &HashSet<String>, year: i32) -> Converted {
+/// `fav_channels`: keys of the favourite channels. `day`: today (days since 1970-01-01, local), for
+/// the Home rows.
+pub fn convert(cat: &Catalog, fav_channels: &HashSet<String>, day: i64) -> Converted {
     let mut poster_urls = Vec::new();
     let mut poster_owner = Vec::new();
     let stations = cat
@@ -171,7 +172,7 @@ pub fn convert(cat: &Catalog, fav_channels: &HashSet<String>, year: i32) -> Conv
     let series = titles(&cat.series, Kind::Series, "s");
     let posters = vec![Image::default(); poster_urls.len()];
     Converted {
-        cat: Catalogue { stations, movies, series, categories: cat.shelves.clone(), posters, home_rows: home_rows(year), episode_names: HashMap::new() },
+        cat: Catalogue { stations, movies, series, categories: cat.shelves.clone(), posters, home_rows: home_rows(day), day, episode_names: HashMap::new() },
         poster_urls,
         poster_owner,
     }

@@ -194,7 +194,7 @@ class RustBrain private constructor(private val handle: Long) : Brain, Closeable
 
     // ------------------------------------------------------------------ browsing
 
-    override suspend fun home(year: Int): Home = call("home", year)
+    override suspend fun home(day: Long): Home = call("home", day)
     override suspend fun liveCategories(filters: Filters): List<LiveCategory> = call("liveCategories", filters)
     override suspend fun channels(category: String, filters: Filters, from: Int, count: Int): Page<ChannelRow> =
         call("channels", category, filters, from, count)

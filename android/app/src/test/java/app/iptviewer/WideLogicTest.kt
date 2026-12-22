@@ -136,7 +136,7 @@ class WideLogicTest {
         b.watchedChannel(chans[0].id, 0, 1L)
         b.watchedChannel(chans[1].id, 1, 2L)
         b.watchedChannel(chans[0].id, 0, 3L)
-        suspend fun live() = b.home(2026).rows.filterIsInstance<app.iptviewer.core.HomeRow.Live>().firstOrNull()
+        suspend fun live() = b.home(20513).rows.filterIsInstance<app.iptviewer.core.HomeRow.Live>().firstOrNull()
         val row = live()!!
         assertEquals("Continue watching live TV", row.title)
         assertEquals(listOf(chans[0].id, chans[1].id), row.tiles.map { it.id })

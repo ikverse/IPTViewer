@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::labels::when;
 use crate::tags::{Facet, Tags, Title, QUALS};
 use crate::xtream::{Episode, SeriesInfo};
 
@@ -22,6 +23,11 @@ pub fn shown(v: &str) -> &str {
 
 /// Titles in one Home catalogue row, at most.
 pub const HOME_ROW_MAX: usize = 60;
+/// Movies an actor needs to take a turn as Home's actor of the day.
+pub const ACTOR_MIN: usize = 12;
+/// Days before Ramadan that Home's Ramadan row appears, and days after it that it stays.
+const RAMADAN_BEFORE: i64 = 14;
+const RAMADAN_AFTER: i64 = 30;
 /// Movies the banner turns through, at most.
 pub const BANNER_MAX: usize = 5;
 
@@ -210,20 +216,43 @@ impl HomeRow {
 /// Weekly wrestling and sports shows: kept out of the banner and the movie rows.
 const SHOWS: [(Facet, &str); 2] = [(Facet::Genre, "Wrestling"), (Facet::Genre, "Sports")];
 
-/// Home's catalogue rows for `year`, in order: the recently added Arabic and English movies
-/// and series, then the suggestions (Ramadan, Top rated this year and last). The screens put
+/// The first day of Ramadan in a Hijri year and the day after its last, in days since
+/// 1970-01-01. Worked out with the tabular Islamic calendar, so it can be a day or so off the
+/// announced dates.
+fn ramadan(hijri: i64) -> (i64, i64) {
+    // the first day of a month: 1 Muharram of year 1 is day -492148
+    let first = |month: i64| -492_148 + (hijri - 1) * 354 + (3 + 11 * hijri).div_euclid(30) + (59 * (month - 1) + 1) / 2;
+    (first(9), first(10))
+}
+
+/// The year of the Ramadan whose season `day` (days since 1970-01-01, local) falls in: from
+/// two weeks before it to 30 days after it. `None` for the rest of the year.
+pub fn ramadan_season(day: i64) -> Option<i64> {
+    // 30 Hijri years are 10631 days
+    let about = (day + 492_148) * 30 / 10_631 + 1;
+    (about - 1..=about + 1).map(ramadan).find(|(from, to)| (from - RAMADAN_BEFORE..to + RAMADAN_AFTER).contains(&day)).map(|(from, to)| when((from + to) / 2 * 86400).year)
+}
+
+/// Home's catalogue rows on `day` (days since 1970-01-01, local), in order: the recently added
+/// Arabic and English movies and series, then the suggestions (Ramadan in its season, Top
+/// rated this year and last). The screens put
 /// Continue watching first, My list and the rows from what was watched after the first four,
 /// and leave out empty rows.
-pub fn home_rows(year: &str) -> Vec<HomeRow> {
-    let last = year.parse::<i32>().map(|y| (y - 1).to_string()).unwrap_or_default();
-    vec![
+pub fn home_rows(day: i64) -> Vec<HomeRow> {
+    let this = when(day * 86400).year;
+    let (year, last) = (this.to_string(), (this - 1).to_string());
+    let mut rows = vec![
         HomeRow::new("Recently added Arabic movies", false, &[(Facet::Language, "Arabic")], true).newest().without(&SHOWS),
         HomeRow::new("Recently added English movies", false, &[(Facet::Language, "English")], true).newest().without(&SHOWS),
         HomeRow::new("Recently added Arabic series", true, &[(Facet::Language, "Arabic")], false).newest(),
         HomeRow::new("Recently added English series", true, &[(Facet::Language, "English")], false).newest(),
-        HomeRow::new(&format!("Ramadan {year}"), true, &[(Facet::Collection, &format!("Ramadan {year}"))], false).suggested(),
-        HomeRow::new("Top rated", false, &[], false).top_rated(&[year, &last]).suggested(),
-    ]
+    ];
+    if let Some(y) = ramadan_season(day) {
+        let name = format!("Ramadan {y}");
+        rows.push(HomeRow::new(&name, true, &[(Facet::Collection, &name)], false).suggested());
+    }
+    rows.push(HomeRow::new("Top rated", false, &[], false).top_rated(&[&year, &last]).suggested());
+    rows
 }
 
 /// The titles of one Home row from `pool` (the movies or the series), at most
@@ -276,13 +305,14 @@ pub fn banner<T: RuleItem>(movies: &[T]) -> Vec<&T> {
     v
 }
 
-/// Home's rows worked out from what was watched: "Because you watched X" (titles sharing an
-/// actor or a genre with the last title finished) and an actor's row (an actor of the last
-/// title watched that has one, else the actor with the most movies).
+/// Home's worked-out rows: "Because you watched X" (titles sharing an actor or a genre with
+/// the last title finished) and the actor of the day's row: the actors with [`ACTOR_MIN`]
+/// movies or more take turns by name, one each `day` (days since 1970-01-01, local); when
+/// none has that many, the actor with the most movies.
 ///
 /// `watched`: (id, finished) pairs, most recent first, each title once. `find` gives the
 /// item an id names and whether it is a series.
-pub fn watched_rows<'a, T: RuleItem>(movies: &'a [T], series: &'a [T], watched: &[(String, bool)], find: impl Fn(&str) -> Option<(&'a T, bool)>) -> Vec<(String, Vec<&'a T>)> {
+pub fn watched_rows<'a, T: RuleItem>(movies: &'a [T], series: &'a [T], watched: &[(String, bool)], day: i64, find: impl Fn(&str) -> Option<(&'a T, bool)>) -> Vec<(String, Vec<&'a T>)> {
     let finished: HashSet<&str> = watched.iter().filter(|(_, f)| *f).map(|(id, _)| id.as_str()).collect();
     let newest = |a: &&T, b: &&T| b.added().cmp(&a.added());
     let mut out = vec![];
@@ -310,17 +340,20 @@ pub fn watched_rows<'a, T: RuleItem>(movies: &'a [T], series: &'a [T], watched: 
         v.truncate(HOME_ROW_MAX);
         v
     };
-    let from_watched = watched.iter().filter_map(|(id, _)| find(id)).flat_map(|(it, _)| it.values(Facet::Actor).iter()).find(|a| !of(a).is_empty()).cloned();
-    let actor = from_watched.or_else(|| {
-        let mut n: HashMap<&str, usize> = HashMap::new();
-        for m in movies {
-            for a in m.values(Facet::Actor) {
-                *n.entry(a.as_str()).or_default() += 1;
-            }
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for m in movies {
+        for a in m.values(Facet::Actor) {
+            *counts.entry(a.as_str()).or_default() += 1;
         }
-        // the most movies; the first name alphabetically on a tie, so it does not wander
-        n.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0))).map(|(a, _)| a.to_string())
-    });
+    }
+    let mut turns: Vec<&str> = counts.iter().filter(|(_, n)| **n >= ACTOR_MIN).map(|(a, _)| *a).collect();
+    turns.sort_unstable();
+    let actor = if turns.is_empty() {
+        // the first name alphabetically on a tie, so it does not wander
+        counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0))).map(|(a, _)| a.to_string())
+    } else {
+        Some(turns[day.rem_euclid(turns.len() as i64) as usize].to_string())
+    };
     if let Some(a) = actor {
         out.push((a.clone(), of(&a)));
     }
@@ -657,7 +690,8 @@ mod tests {
     #[test]
     fn home_rows_fill() {
         use Facet::*;
-        let rows = home_rows("2026");
+        let day = |y, m, d| crate::labels::days_from_civil(y, m, d);
+        let rows = home_rows(day(2026, 3, 1));
         assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), vec![
             "Recently added Arabic movies",
             "Recently added English movies",
@@ -679,6 +713,27 @@ mod tests {
         rated[1].rating = Some(8.0);
         rated[2].rating = Some(9.0);
         assert_eq!(ids(&row_titles(&rows[5], &rated, "")), vec!["b", "a"]);
+        // out of season there is no Ramadan row
+        assert!(home_rows(day(2026, 12, 22)).iter().all(|r| !r.title.starts_with("Ramadan")));
+    }
+
+    #[test]
+    fn ramadan_row_in_season() {
+        let on = |y, m, d| ramadan_season(crate::labels::days_from_civil(y, m, d));
+        // Ramadan 2026: 18 February to 19 March
+        assert_eq!((on(2026, 2, 3), on(2026, 2, 4)), (None, Some(2026)));
+        assert_eq!((on(2026, 4, 18), on(2026, 4, 19)), (Some(2026), None));
+        assert_eq!((on(2027, 1, 24), on(2027, 1, 25)), (None, Some(2027)));
+        // over New Year: the year most of it is in
+        assert_eq!((on(2030, 1, 20), on(2030, 12, 27), on(2031, 1, 10)), (Some(2030), Some(2031), Some(2031)));
+    }
+
+    #[test]
+    fn actors_take_turns() {
+        let list = |name: &str, n: usize| (0..n).map(|i| t(&format!("{name}{i}"), i as i64, &[(Facet::Actor, name)])).collect::<Vec<T>>();
+        let movies: Vec<T> = [list("Cy", ACTOR_MIN), list("Ann", ACTOR_MIN + 9), list("Bob", ACTOR_MIN - 1)].into_iter().flatten().collect();
+        let on = |day| watched_rows(&movies, &[], &[], day, |_| None)[0].0.clone();
+        assert_eq!([on(0), on(1), on(2)], ["Ann", "Cy", "Ann"]);
     }
 
     #[test]
@@ -693,13 +748,13 @@ mod tests {
         let series: Vec<T> = vec![];
         let watched = vec![("m0".to_string(), true)];
         let find = |id: &str| movies.iter().find(|m| m.id == id).map(|m| (m, false));
-        let rows = watched_rows(&movies, &series, &watched, find);
+        let rows = watched_rows(&movies, &series, &watched, 0, find);
         assert_eq!(rows[0].0, "Because you watched Title m0");
         assert_eq!(ids(&rows[0].1), vec!["m1", "m2"]);
         assert_eq!(rows[1].0, "Sam Holloway");
         assert_eq!(ids(&rows[1].1), vec!["m1", "m0"]);
-        // nothing watched: the actor with the most movies
-        let rows = watched_rows(&movies, &series, &[], find);
+        // nobody has enough for a turn: the actor with the most movies
+        let rows = watched_rows(&movies, &series, &[], 0, find);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0, "Sam Holloway");
     }

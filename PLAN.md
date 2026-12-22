@@ -104,7 +104,8 @@ IPTViewer/
 
 - **Home** — big featured banner (turns through the 5 newest movies), Continue Watching, Recently added
   Arabic movies, English movies, Arabic series and English series, My list, then
-  suggestions: Because you watched X, an actor's row, Ramadan {year}, Top rated. No
+  suggestions: Because you watched X, an actor's row (a different actor each day), Ramadan
+  {year} (in its season only), Top rated. No
   channels row (the provider sends no guide). Changed 2026-12-14 in the PC app only; the
   mockup's Home was left as it is by the user's choice and is out of date
   (`docs/features.md`).

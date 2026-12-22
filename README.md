@@ -55,7 +55,8 @@ The apps are installed directly. They are not in any app store.
 **Browsing**
 - Home with a turning banner of the newest films and rows: Continue watching, Continue
   watching live TV, Recently added Arabic and English films and series, My list,
-  Because you watched…, an actor's films, Ramadan and Top rated.
+  Because you watched…, a different actor's films each day, Ramadan (in season) and Top
+  rated.
 - Live TV with categories, favourites, a live preview and a quality picker when a channel
   comes in several versions (4K, FHD, HD, SD).
 - Movies and Series grids with **eight filters read from the provider's own names**:

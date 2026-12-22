@@ -38,7 +38,7 @@ const { brain, saves } = makeBrain();
 
 // ---- before a login or a catalogue
 await fails(brain.requests(), "no-login", "requests without a login");
-await fails(brain.home(2026), "no-catalogue", "home without a catalogue");
+await fails(brain.home(20513), "no-catalogue", "home without a catalogue");
 eq(await brain.summary(), null, "no summary yet");
 
 // ---- provider
@@ -81,7 +81,7 @@ eq(await brain.loadCatalogue(handed), sum, "and again");
 eq(handed.byteLength, 0, "the loaded bytes were handed over, not copied");
 
 // ---- browsing
-const home = await brain.home(2026);
+const home = await brain.home(20513);
 ok(Array.isArray(home.banner) && home.banner.length >= 1 && home.banner.length <= 5, "banner");
 ok(home.banner.every((b) => b.kicker === "Movie · Recently added" && b.listLabel === "Add to my list"), "banner words");
 ok(home.rows.every((r) => r.tiles.length > 0 && r.tiles.length <= 60), "rows hold 1–60 tiles");
@@ -165,7 +165,7 @@ eq(saves.at(-1).what, "library", "a save event follows");
 eq(await brain.progress(m.id), { pos: 600, len: 6000, pct: 10, finished: false }, "progress");
 eq(await brain.startPosition(m.id), 595, "start 5 s earlier");
 eq((await brain.detail(m.id)).play.label, "Resume from 9:55", "Resume from");
-let h = await brain.home(2026);
+let h = await brain.home(20513);
 eq(h.rows[0].kind, "continue", "Continue watching comes first");
 eq(h.rows[0].tiles[0].sub, "1:30:00 left", "time left");
 eq((await brain.history())[0], { id: m.id, key: m.id, at: NOW, finished: false }, "history");

@@ -615,8 +615,9 @@ export interface Brain {
 
   // ----- Browsing -----
 
-  /** Home, for this year (the Ramadan and Top rated rows use it). */
-  home(year: number): Promise<Home>;
+  /** Home on `day`: today, in days since 1970-01-01, local (the actor of the day, the Ramadan
+   * season and Top rated use it). */
+  home(day: number): Promise<Home>;
   /** The Live TV categories, counted with the Live TV filters chosen. */
   liveCategories(filters: Filters): Promise<LiveCategory[]>;
   /** A page of the channels in a category ("Favourites", "All" or a shelf). */

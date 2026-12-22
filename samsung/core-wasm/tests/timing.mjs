@@ -67,7 +67,7 @@ if (!startup) {
 console.log("2. Start-up, in a fresh brain");
 const saved = new Uint8Array(readFileSync(0));
 time("load the catalogue (Home can show after this)", () => call("loadCatalogue", saved));
-time("Home", () => call("home", 2026));
+time("Home", () => call("home", 20513));
 time("Movies: page 1 of 40", () => call("titles", "movies", {}, 0, 40));
 time("Movies: page 2 of 40 (same list, kept)", () => call("titles", "movies", {}, 40, 40));
 time("Movies, Language = Arabic: page 1", () => call("titles", "movies", { Language: "Arabic" }, 0, 40));

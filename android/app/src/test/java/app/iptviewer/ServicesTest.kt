@@ -465,7 +465,7 @@ class ServicesTest {
         assertTrue(s.offlineLine().startsWith("No internet · showing the catalogue saved today at "))
         val again = app()
         assertEquals(Route.Home, again.start())
-        assertTrue(again.brain.home(2026).rows.isNotEmpty())
+        assertTrue(again.brain.home(20513).rows.isNotEmpty())
         // a refresh without a connection keeps the catalogue
         val end = again.sync(refresh = true).toList().last()
         assertTrue(end is SyncState.Failed)
@@ -614,7 +614,7 @@ class ServicesTest {
         assertEquals(Route.Home, again.start())
         until("the refresh is under way") { again.refreshState.value == RefreshState.BUSY }
         // meanwhile everything stays browsable on the saved catalogue
-        assertTrue(again.brain.home(2026).rows.isNotEmpty())
+        assertTrue(again.brain.home(20513).rows.isNotEmpty())
         assertTrue(again.brain.titles(Lists.MOVIES, emptyMap(), 0, 10).items.isNotEmpty())
         assertNotNull(again.brain.summary())
         // pressing the button meanwhile starts nothing more: the running refresh is the one asked for
@@ -630,13 +630,13 @@ class ServicesTest {
         until("the button rests") { again.refreshState.value == RefreshState.IDLE }
         val failing = network.answers.keys.first { Regex("action=get_series(&|$)").containsMatchIn(it) && it.contains("tester") }
         network.failures[failing] = PlatformException(PlatformException.Kind.HTTP, "The server answered 500.", 500)
-        val rows = again.brain.home(2026).rows.size
+        val rows = again.brain.home(20513).rows.size
         again.refresh()
         until("the refresh failed") { said.any { it is Notice.Say } }
         assertEquals(Notice.Say(MSG_REFRESH_FAILED), said.last { it is Notice.Say })
         assertEquals(RefreshState.FAILED, again.refreshState.value)
         assertNotNull(again.brain.summary())
-        assertEquals(rows, again.brain.home(2026).rows.size)
+        assertEquals(rows, again.brain.home(20513).rows.size)
         until("the warning sign goes") { again.refreshState.value == RefreshState.IDLE }
 
         // asked for and working: the tick and "Catalogue updated"

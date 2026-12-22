@@ -286,7 +286,8 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
         ContinueTile(id, key, t.title, if (s != null) "S$s E$e · $left" else left, t.colour, "", p.pos * 100 / p.len, id in myList)
     }
 
-    override suspend fun home(year: Int): Home {
+    override suspend fun home(day: Long): Home {
+        val year = 1970 + (day / 365.2425).toInt()
         wait()
         val banner = movies.take(3).map {
             BannerMovie(it.id, "Movie · Recently added", it.title, "${it.year} · ${it.quality} · ${it.language} · ${it.country} · ${it.genre}", it.colour, "", listLabel(it.id in myList), it.id in myList)

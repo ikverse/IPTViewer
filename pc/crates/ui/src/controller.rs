@@ -2186,11 +2186,11 @@ impl Controller {
         rules::row_titles(r, if r.series { &self.cat.series } else { &self.cat.movies }, hero)
     }
 
-    /// Home's rows worked out from what was watched (the core's rule): "Because you watched
-    /// X" and an actor's row.
+    /// Home's worked-out rows (the core's rule): "Because you watched X" and the actor of
+    /// the day's row.
     fn watched_rows(&self) -> Vec<(String, Vec<&Title>)> {
         let watched = self.lib.watched();
-        rules::watched_rows(&self.cat.movies, &self.cat.series, &watched, |id| self.find(id).map(|t| (t, t.kind == Kind::Series)))
+        rules::watched_rows(&self.cat.movies, &self.cat.series, &watched, self.cat.day, |id| self.find(id).map(|t| (t, t.kind == Kind::Series)))
     }
 
     fn render_home(&mut self, vm: &Vm, al: &mut Alive) {

@@ -295,10 +295,10 @@ impl App {
         let providers = Providers::load(&root, secrets.as_ref());
         let settings = Rc::new(Library::open(&root.settings()).map_err(|e| format!("settings: {e}"))?);
         let offset = account::local_offset();
-        let year = account::when(account::now_secs() + offset).year as i32;
+        let day = account::when(account::now_secs() + offset).days;
         let ids = Rc::new(RefCell::new(Ids::default()));
         let lens = Rc::new(RefCell::new(HashMap::new()));
-        let conv = convert::convert(&Catalog::default(), &HashSet::new(), year);
+        let conv = convert::convert(&Catalog::default(), &HashSet::new(), day);
         // no provider open yet: the store points at the settings until one is
         let lib_cell = Rc::new(RefCell::new(settings.clone()));
         let start = if providers.list.is_empty() { "login" } else { "providers" };
@@ -793,8 +793,8 @@ impl App {
     }
 
     fn apply_catalog(&mut self, cat: Arc<Catalog>) {
-        let year = account::when(account::now_secs() + self.offset).year as i32;
-        let conv = convert::convert(&cat, &favourite_channels(&self.lib), year);
+        let day = account::when(account::now_secs() + self.offset).days;
+        let conv = convert::convert(&cat, &favourite_channels(&self.lib), day);
         *self.ids.borrow_mut() = Ids::new(&cat);
         self.poster_urls = conv.poster_urls;
         self.poster_owner = conv.poster_owner;

@@ -10,7 +10,7 @@ class FakeBrainTest {
     @Test
     fun everyScreenHasData() = runBlocking<Unit> {
         val b = FakeBrain()
-        val home = b.home(2026)
+        val home = b.home(20513)
         assertTrue(home.banner.isNotEmpty())
         assertTrue(home.rows.size >= 4)
         assertTrue(b.channels("All", emptyMap(), 0, 100).items.any { it.versions.size > 3 })

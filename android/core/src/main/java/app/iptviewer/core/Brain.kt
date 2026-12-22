@@ -79,8 +79,9 @@ interface Brain {
 
     // ----- Browsing
 
-    /** Home, for this year (the Ramadan and Top rated rows use it). */
-    suspend fun home(year: Int): Home
+    /** Home on `day`: today, in days since 1970-01-01, local (the actor of the day, the Ramadan
+     * season and Top rated use it). */
+    suspend fun home(day: Long): Home
 
     /** The Live TV categories, counted with the Live TV filters chosen. */
     suspend fun liveCategories(filters: Filters): List<LiveCategory>

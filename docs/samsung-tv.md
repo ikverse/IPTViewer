@@ -44,7 +44,8 @@ under Back).
     dots show which movie is on; the movie's name is 64px so long names fit;
   - then Continue watching; Recently added Arabic movies, English movies, Arabic series
     and English series (newest first by the provider's date; series move up when an
-    episode is added); My list; Because you watched X; an actor's row; Ramadan {year};
+    episode is added); My list; Because you watched X; an actor's row (a different
+    actor each day); Ramadan {year} (two weeks before Ramadan to 30 days after it);
     Top rated (this year and last). No channels row;
   - Wrestling and Sports shows stay out of the banner and the movie rows.
   The banner's choice and the row rules move into the shared core so the TV and Android

@@ -421,7 +421,8 @@ impl State {
 
     // ------------------------------------------------------------------ browsing
 
-    pub fn home(&self, year: i64) -> Out {
+    /// `day`: today, in days since 1970-01-01, local.
+    pub fn home(&self, day: i64) -> Out {
         let r = self.ready()?;
         let banner = rules::banner(&r.cat.movies);
         let first = banner.first().map(|t| t.key.clone()).unwrap_or_default();
@@ -445,7 +446,7 @@ impl State {
         if !recent.is_empty() {
             rows.push(json!({ "kind": "live", "title": "Continue watching live TV", "tiles": recent }));
         }
-        let home_rows = rules::home_rows(&year.to_string());
+        let home_rows = rules::home_rows(day);
         let mut poster_row = |title: &str, tiles: Vec<Value>| {
             if !tiles.is_empty() {
                 rows.push(json!({ "kind": "posters", "title": title, "tiles": tiles }));
@@ -459,7 +460,7 @@ impl State {
             poster_row(&hr.title, row_tiles(hr));
         }
         poster_row("My list", self.my_list_tiles());
-        for (title, list) in self.watched_rows() {
+        for (title, list) in self.watched_rows(day) {
             poster_row(&title, list);
         }
         for hr in home_rows.iter().filter(|h| h.suggested) {
@@ -547,7 +548,7 @@ impl State {
         out
     }
 
-    fn watched_rows(&self) -> Vec<(String, Vec<Value>)> {
+    fn watched_rows(&self, day: i64) -> Vec<(String, Vec<Value>)> {
         let Some(r) = self.ready.as_ref() else { return vec![] };
         let w = self.watched();
         let kinds: HashMap<String, bool> = w.iter().map(|x| (x.0.clone(), x.1)).collect();
@@ -557,7 +558,7 @@ impl State {
             let t = if series { r.places.series.get(key).map(|i| &r.cat.series[*i]) } else { r.places.movies.get(key).map(|i| &r.cat.movies[*i]) };
             t.map(|t| (t, series))
         };
-        rules::watched_rows(&r.cat.movies, &r.cat.series, &pairs, find)
+        rules::watched_rows(&r.cat.movies, &r.cat.series, &pairs, day, find)
             .into_iter()
             .map(|(title, list)| {
                 // a row's titles are all from one list: movies, or the series of a watched series

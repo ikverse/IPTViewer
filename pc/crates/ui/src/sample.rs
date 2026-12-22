@@ -135,6 +135,8 @@ pub struct Catalogue {
     /// list, the rest after it (after the rows worked out from what was watched). Rows that
     /// come out empty are left out.
     pub home_rows: Vec<HomeRow>,
+    /// The day `home_rows` are for (days since 1970-01-01, local): picks the actor of the day.
+    pub day: i64,
     /// Episode names per series id: `[season - 1][episode - 1]`. Missing names show
     /// "Episode n".
     pub episode_names: std::collections::HashMap<String, Vec<Vec<String>>>,
@@ -382,19 +384,21 @@ pub fn catalogue() -> Catalogue {
         series.push(Title { id: format!("s{i}"), kind: Kind::Series, title: title.to_string(), color, poster, t, cats: vec![cat], raws, seasons: seasons.to_vec(), added, rating });
     }
 
-    let home_rows = home_rows("2026");
-    Catalogue { stations, movies, series, categories, posters, home_rows, episode_names: Default::default() }
+    let home_rows = home_rows(SAMPLE_HOME_DAY);
+    Catalogue { stations, movies, series, categories, posters, home_rows, day: SAMPLE_HOME_DAY, episode_names: Default::default() }
 }
 
 /// The sample clock's day, in Unix seconds (12 December 2026, 21:04 UTC).
 pub const SAMPLE_NOW: i64 = 1_797_109_440;
 const DAY: i64 = 86_400;
+/// The day the sample's Home rows are for: 1 March 2026, so the Ramadan row is in season.
+const SAMPLE_HOME_DAY: i64 = 20_513;
 
-/// Home's poster rows for a catalogue in `year` (the app passes this year): recently added
+/// Home's poster rows on `day` (days since 1970-01-01; the app passes today): recently added
 /// Arabic and English movies and series, then the suggestions that need no watch history.
 /// Wrestling and sports shows, which arrive every week, are left out of the movie rows.
-pub fn home_rows(year: &str) -> Vec<HomeRow> {
-    iptviewer_core::rules::home_rows(year)
+pub fn home_rows(day: i64) -> Vec<HomeRow> {
+    iptviewer_core::rules::home_rows(day)
 }
 
 /// "21:04"

@@ -78,10 +78,15 @@ import java.util.Calendar
 
 private const val TURN_MS = 8_000L
 
+/** Today, in days since 1970-01-01, local (java.time needs Android 8; the app runs on 7). */
+private fun today(): Long = Calendar.getInstance().let {
+    Math.floorDiv(it.timeInMillis + it.get(Calendar.ZONE_OFFSET) + it.get(Calendar.DST_OFFSET), 86_400_000L)
+}
+
 @Composable
 fun HomeScreen(app: AppState) {
     val home by produceState<Home?>(null, app.changes) {
-        value = runCatching { app.brain.home(Calendar.getInstance().get(Calendar.YEAR)) }.getOrNull()
+        value = runCatching { app.brain.home(today()) }.getOrNull()
     }
     val wide = LocalWindow.current.wide
     if (wide) {

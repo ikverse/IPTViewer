@@ -69,7 +69,7 @@ class RustBrainTest {
         val fresh = RustBrain.create()
         try {
             fails("no-login", "requests without a login") { fresh.requests() }
-            fails("no-catalogue", "home without a catalogue") { fresh.home(2026) }
+            fails("no-catalogue", "home without a catalogue") { fresh.home(20513) }
             fails("no-catalogue", "save without a catalogue") { fresh.saveCatalogue() }
             assertNull(fresh.summary())
         } finally {
@@ -124,7 +124,7 @@ class RustBrainTest {
 
     @Test
     fun browsing() = runBlocking<Unit> {
-        val home = brain.home(2026)
+        val home = brain.home(20513)
         assertTrue(home.banner.size in 1..5)
         assertTrue(home.banner.all { it.kicker == "Movie · Recently added" })
         assertTrue(home.rows.all {
@@ -199,7 +199,7 @@ class RustBrainTest {
         assertEquals(Progress(600.0, 6000.0, 10.0, false), brain.progress(m.id))
         assertEquals(595.0, brain.startPosition(m.id), 0.0)
         assertEquals("Resume from 9:55", brain.detail(m.id).play.label)
-        val first = brain.home(2026).rows[0]
+        val first = brain.home(20513).rows[0]
         assertTrue(first is HomeRow.Continue)
         assertEquals("1:30:00 left", (first as HomeRow.Continue).tiles.first { it.id == m.id }.sub)
         assertTrue(brain.history().any { it.id == m.id && it.key == m.id })
@@ -215,13 +215,13 @@ class RustBrainTest {
         val ch = brain.channels("All", emptyMap(), 0, 1).items[0]
         // Continue watching live TV: the channel and the version it played in, under Continue watching
         brain.watchedChannel(ch.id, ch.versions.size - 1, NOW)
-        val live = brain.home(2026).rows.filterIsInstance<HomeRow.Live>().single()
+        val live = brain.home(20513).rows.filterIsInstance<HomeRow.Live>().single()
         assertEquals("Continue watching live TV", live.title)
         assertEquals(ch.id, live.tiles[0].id)
         assertEquals(ch.versions.size - 1, live.tiles[0].version)
         assertTrue(live.tiles[0].sub.startsWith("${ch.num}"))
         brain.removeRecentChannel(ch.id)
-        assertTrue(brain.home(2026).rows.none { it is HomeRow.Live })
+        assertTrue(brain.home(20513).rows.none { it is HomeRow.Live })
         assertTrue(brain.setFavourite(ch.id, true, NOW))
         assertTrue(brain.favouriteChannels().any { it.id == ch.id })
         assertFalse(brain.setFavourite(ch.id, false, NOW))
