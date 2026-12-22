@@ -1,4 +1,4 @@
-// Rows: sideways rows of tiles, channel rows, search results, episodes, options and settings.
+// Rows: sideways rows of tiles, channel rows, search results, episodes and options.
 package app.iptviewer.ui.components
 
 import androidx.compose.ui.unit.Dp
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -222,33 +221,4 @@ fun OptionItem(
             if (side.isNotEmpty()) T(side, Type.Small, color = look.sub(), maxLines = 1)
         }
     }
-}
-
-/** A Settings row: the name, and its value or what pressing does at the end. */
-@Composable
-fun SettingItem(title: String, value: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier, valueStrong: Boolean = false, sub: String = "") {
-    val content: @Composable (Boolean) -> Unit = { focused ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                T(title, Type.Body.copy(fontSize = Type.Row.fontSize, fontWeight = if (onClick != null) W600 else Type.Body.fontWeight), color = if (focused) Cinema.FocusText else if (onClick != null) Cinema.Text else Cinema.Muted, maxLines = 2)
-                // a second line under the title (Settings › Matches)
-                if (sub.isNotEmpty()) T(sub, Type.Small, Modifier.padding(top = 2.dp), color = if (focused) Cinema.FocusSub else Cinema.Dim, maxLines = 2)
-            }
-            // the label takes what it needs; the value keeps to the end, at most about half a phone's width
-            if (value.isNotEmpty()) Box(Modifier.widthIn(max = 200.dp), contentAlignment = Alignment.CenterEnd) {
-                T(value, Type.Small.copy(fontSize = Type.Meta.fontSize, fontWeight = if (valueStrong) W600 else Type.Small.fontWeight), color = if (focused) Cinema.FocusSub else if (valueStrong) Cinema.CoralText else Cinema.Muted, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Right)
-            }
-        }
-    }
-    if (onClick == null) {
-        Box(modifier.fillMaxWidth()) { content(false) }
-    } else {
-        Pressable(onClick = onClick, modifier = modifier.fillMaxWidth(), look = FocusLook.Fill) { look -> content(look.focused) }
-    }
-}
-
-/** A Settings section heading (Provider, Playback …). */
-@Composable
-fun SettingHead(text: String) {
-    T(text, Type.Meta.copy(color = Cinema.Dim, fontWeight = W600), Modifier.padding(start = 0.dp, top = 24.dp, bottom = 6.dp), maxLines = 1)
 }

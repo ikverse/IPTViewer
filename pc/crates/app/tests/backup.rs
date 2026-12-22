@@ -84,6 +84,9 @@ fn export_then_import() {
         t.until("Home", |t| t.app.screen() == "home" && !t.app.busy());
         assert!(t.app.screens.with(|c| c.lib.my_list()).is_empty());
         t.act("go:settings");
+        // Library, then into its panel, as OK on it does
+        t.act("scat:library");
+        t.act("scat:library");
         // not a settings file
         let junk = file2.with_file_name("junk.json");
         std::fs::write(&junk, "{\"hello\": 1}").unwrap();
@@ -107,6 +110,8 @@ fn export_then_import() {
         // anything else drops it
         t.act("go:home");
         t.act("go:settings");
+        t.act("scat:library");
+        t.act("scat:library");
         assert!(settings_rows(&t).iter().any(|r| r.0 == "Import settings" && r.1 == "From a file"));
         // the second press adds it
         t.act("import");

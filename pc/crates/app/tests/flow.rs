@@ -58,11 +58,14 @@ fn sign_in_sync_and_home() {
     // the Home banner's poster comes from the provider, on a background thread
     t.until("the banner poster", |t| t.vm().get_hero().has_poster);
     assert!(std::fs::read_dir(t.pp().posters()).unwrap().count() >= 1, "poster cached on disk");
-    // Settings shows the account's end date and when the catalogue was synced
+    // Settings › Provider shows the account's end date, the library's size and when it was synced
     t.act("go:settings");
+    t.act("scat:provider");
     let rows: Vec<String> = t.vm().get_settings_rows().iter().map(|r| format!("{} | {}", r.title, r.side)).collect();
-    assert!(rows.iter().any(|r| r.starts_with("Account | Active until 1 January 2030")), "{rows:?}");
-    assert!(rows.iter().any(|r| r.starts_with("Last synced | Today ") && r.ends_with("2 channels · 3 movies · 1 series")), "{rows:?}");
+    assert!(rows.iter().any(|r| r.starts_with("Active until 1 January 2030")), "{rows:?}");
+    assert!(rows.iter().any(|r| r.starts_with("Refresh catalogue now | Last synced today at ")), "{rows:?}");
+    let tiles: Vec<String> = t.vm().get_settings_tiles().iter().map(|x| format!("{} {}", x.value, x.label)).collect();
+    assert_eq!(tiles, vec!["2 Channels", "3 Movies", "1 Series"]);
     assert_clean(&visible_texts(&t));
 }
 

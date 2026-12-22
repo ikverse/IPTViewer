@@ -212,12 +212,25 @@ async function refreshButton() {
   await key("ok");
   await sleep(250);
 }
-/** a row of a list screen (Settings, Diagnostics) by its start */
+/** a row of Settings by its start: its category first, then down its panel */
 const rowStarts = (t) => async () => (await active()).startsWith(t);
+const CATEGORY = {
+  "Sync across devices": "Account", "Refresh catalogue now": "Provider", "Preferred audio": "Playback", "Clear watch history": "Library",
+  "Clear skip marks": "Library", "Export settings": "Library", "Import settings": "Library", Diagnostics: "About",
+};
 async function settingsRow(t) {
   if (await rowStarts(t)()) return true;
-  await pressUntil("up", () => activeIn("#topbar"), 40);
-  return pressUntil("down", rowStarts(t), 40);
+  await pressUntil("left", () => activeIn("#settings .scats"), 2);
+  await pressUntil("down", () => activeIn("#settings .scats"), 4);
+  const there = rowStarts(CATEGORY[t]);
+  if (!(await pressUntil("down", there, 8))) await pressUntil("up", there, 8);
+  await key("right");
+  return pressUntil("down", rowStarts(t), 8);
+}
+/** from anywhere on Settings to the screen before it: Back leaves the panel first */
+async function leaveSettings() {
+  if (await activeIn("#settings .spanel")) await key("back");
+  await key("back");
 }
 
 let passed = 0, failed = 0;
@@ -301,6 +314,7 @@ await section("Restart: Home from the saved catalogue", async () => {
   check("Home is filled from the saved catalogue", (await count("#home h2")) >= 3);
   await profile("Settings");
   check("Settings opens from the profile menu", (await screen()) === "settings");
+  await settingsRow("Refresh catalogue now");
   check("Settings shows the account line", /Active until|Checking/.test(await text("#settings")), (await text("#settings")).slice(0, 200));
   await settingsRow("Diagnostics");
   await key("ok");
@@ -487,6 +501,7 @@ if (want("settings")) await section("Settings: preferred audio, clear history an
   const before = await active();
   await pressUntil("ok", async () => /English/.test(await active()), 3);
   check("Preferred audio moves to English", /English/.test(await active()), `${before} → ${await active()}`);
+  await key("back"); // from the panel to the categories: Up reaches the top menu from there
   await nav("Live TV");
   await toChannels();
   await key("ok");
@@ -514,7 +529,7 @@ if (want("settings")) await section("Settings: preferred audio, clear history an
   await key("ok");
   await sleep(300);
   check("Clear skip marks clears", /Skip marks cleared/.test(await toastText()), await toastText());
-  await key("back");
+  await leaveSettings();
 });
 
 if (want("usb")) await section("Export and import (the PC's stand-in for the USB stick)", async () => {
@@ -546,7 +561,7 @@ if (want("usb")) await section("Export and import (the PC's stand-in for the USB
   await key("ok");
   await key("ok");
   await send("Page.setInterceptFileChooserDialog", { enabled: false });
-  await key("back");
+  await leaveSettings();
 });
 
 if (want("offline")) await section("No internet", async () => {
@@ -711,7 +726,7 @@ if (want("account")) await section("IPTViewer account: create, then a new TV get
   await key("ok");
   check("the account screen opens", await until(async () => (await screen()) === "account", 3000));
   await typeAccount("Create account");
-  check("created and back on Settings", await until(async () => (await screen()) === "settings" && /Signed in as/.test(await text("#settings")), 8000), await text("#settings .slist"));
+  check("created and back on Settings", await until(async () => (await screen()) === "settings" && /Signed in as/.test(await text("#settings")), 8000), await text("#settings .spanel"));
   check("the first sync ends", await until(async () => /Last synced/.test(await text("#settings")), 10000), (await text("#settings")).slice(0, 300));
   const ps = providersDoc();
   check("the account keeps the provider: name, address, username and password", ps.length === 1 && ps[0].name === LOGIN.name && ps[0].server === LOGIN.server && ps[0].username === LOGIN.user && ps[0].password === LOGIN.pass, JSON.stringify(ps.map((p) => p.name)));
