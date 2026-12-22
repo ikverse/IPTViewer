@@ -18,6 +18,6 @@ class FakeBrainTest {
         val s = b.titles(Lists.SERIES, emptyMap(), 0, 100).items.first { b.detail(it.id).seasons.size > 1 }
         assertTrue(b.detail(s.id).episodes.isNotEmpty())
         assertTrue(b.search("arabic")!!.movies.isNotEmpty())
-        assertEquals("Text size", b.settings().last().title)
+        assertEquals("Matches", b.settings().last().title)
     }
 }

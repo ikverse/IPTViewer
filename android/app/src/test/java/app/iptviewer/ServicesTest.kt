@@ -686,13 +686,18 @@ class ServicesTest {
     fun matchesDownloadsInTheBackground() = runBlocking {
         val bein = "https://www.beinsports.com/api/opta/tv-channel?region=en-mena"
         network.answers[bein] = fixture("bein_tv_channel.json")
+        // one storage, opened before the app starts: a new one clears away files still being saved
+        val disk = FileStorage(root)
+        assertNull(disk.loadApp("matches"))
         val player = FakePlayer()
         val s = app(player)
         s.start()
         signInAndSync(s, "Home", HOME)
         withTimeout(5_000) { while (bein !in network.asked) delay(20) }
+        // asked for first, saved a moment later
+        withTimeout(5_000) { while (disk.loadApp("matches") == null) delay(20) }
         s.flush()
-        assertTrue(FileStorage(root).loadApp("matches")!!.contains("beIN SPORTS 1"))
+        assertTrue(disk.loadApp("matches")!!.contains("beIN SPORTS 1"))
         // the made-up provider has no beIN channel: no schedule to ask for
         assertFalse(s.matchesTick(force = true))
         assertFalse(network.asked.any { it.contains("tv-event") })
