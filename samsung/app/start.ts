@@ -30,7 +30,8 @@ import { screenPlayer } from "./player";
 import { Providers } from "./providers";
 import { SETTINGS_KEY, asBytes, wireSaving } from "./saving";
 
-const VERSION = "1.0.0";
+/** The package's own version, put in by the build (config.xml on Samsung, appinfo.json on LG). */
+declare const APP_VERSION: string;
 
 /** Start-up times in milliseconds from the page's start (for the diagnostics screen). */
 export const startTimes: { [step: string]: number } = {};
@@ -67,7 +68,7 @@ async function start(options: BootOptions): Promise<void> {
   const matches = new Matches(core, tv, account);
   const cloud = new Cloud(core, tv, account);
   const brain = screenBrain({
-    core, account, network: tv.network, playingLength: () => player.length(), version: VERSION,
+    core, account, network: tv.network, playingLength: () => player.length(), version: APP_VERSION,
     posters: new Posters(core, tv, account), matches, backup: new Backup(core, tv, account), diagnostics, cloud,
     usbFiles: options.usbFiles,
   });

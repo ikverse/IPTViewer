@@ -42,6 +42,13 @@ if (existsSync(wasmBuild) && !process.argv.includes("--no-wasm")) {
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
+// What Settings shows as the version: the package's own.
+const version = /<widget[^>]*\sversion="([^"]+)"/.exec(readFileSync(join(SAMSUNG, "config.xml"), "utf8"))?.[1];
+if (!version) {
+  console.error("Build FAILED: config.xml has no version.");
+  process.exit(1);
+}
+
 const present = ENTRIES.filter((e) => existsSync(join(SAMSUNG, e.in)));
 if (present.length) {
   await build({
@@ -51,6 +58,7 @@ if (present.length) {
     bundle: true,
     format: "iife",
     target: TARGET,
+    define: { APP_VERSION: JSON.stringify(version) },
     minify: true,
     sourcemap: false,
     legalComments: "none",

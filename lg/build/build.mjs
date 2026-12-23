@@ -10,7 +10,7 @@
 // guard as the Samsung build, samsung/build/private-data.mjs).
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +51,13 @@ if (!wasmFiles.length) {
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
+// What Settings shows as the version: the package's own.
+const { version } = JSON.parse(readFileSync(join(LG, "appinfo.json"), "utf8"));
+if (!version) {
+  console.error("Build FAILED: appinfo.json has no version.");
+  process.exit(1);
+}
+
 await build({
   absWorkingDir: PROJECT,
   entryPoints: [
@@ -61,6 +68,7 @@ await build({
   bundle: true,
   format: "iife",
   target: TARGET,
+  define: { APP_VERSION: JSON.stringify(version) },
   minify: true,
   sourcemap: false,
   legalComments: "none",

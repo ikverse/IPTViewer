@@ -152,4 +152,4 @@ const ipk = ar([
 ]);
 writeFileSync(OUT, ipk);
 console.log(`\nPackaged: ${relative(LG, OUT)} (${(statSync(OUT).size / 1024 / 1024).toFixed(1)} MB, ${appFiles.length} files, ${info.id} ${info.version})`);
-console.log("Build the installer next: cargo build --release -p iptviewer-installer-lg (in pc/).");
+console.log("Build the installer next: cargo build --release -p iptviewer-installer (in pc/).");
