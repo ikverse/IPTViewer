@@ -3,7 +3,7 @@ name = "iptviewer-installer"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "IPTViewer Installer for Windows: puts IPTViewer on a Samsung TV in five steps"
+description = "IPTViewer Installer for Windows: puts IPTViewer on a Samsung or LG TV in five steps"
 publish = false
 workspace = "../../pc"
 

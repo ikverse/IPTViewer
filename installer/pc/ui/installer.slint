@@ -1,188 +1,77 @@
-// IPTViewer Installer: five steps, in the IPTViewer look (brand/README.md, pc/crates/ui/ui/theme.slint):
-// dark ground, Manrope, coral for the main action, white fill + coral ring on the focused control.
+// IPTViewer Installer: the window. It asks which TV first, then shows that TV's five steps
+// (samsung.slint, lg.slint).
 
 import "../../../pc/crates/ui/fonts/Manrope[wght].ttf";
+import { Body, C, Headline, Kicker, Picker, Steps, Tv } from "parts.slint";
+import { Samsung, SamsungScreens } from "samsung.slint";
+import { Lg, LgScreens } from "lg.slint";
 
-global C {
-    out property <color> ground: #0B0B0F;
-    out property <color> text: #F4F2EE;
-    out property <color> coral: #FF5A3C;
-    out property <color> coral-text: #FF8A72;
-    out property <color> on-coral: #1A0A06;
-    out property <color> muted: #B9B4AA;
-    out property <color> dim: #8E8A82;
-    out property <color> faint: #5B5852;
-    out property <color> surface: #17171C;
-    out property <color> surface-2: #2B2B33;
-    out property <color> line: #23232B;
-    out property <color> field: #141419;
-    out property <color> good: #7BD88F;
-    out property <color> cta-bg: rgba(244, 242, 238, 0.14);
-}
+export { Lg, Picker, Samsung, Tv }
 
-export struct Tv {
-    name: string,
-    model: string,
-    ip: string,
-    status: string,
-    ready: bool,
-}
-
-// A button: coral when primary, white with a coral ring when it has keyboard focus.
-component Button inherits Rectangle {
-    in property <string> label;
-    in property <bool> primary;
-    in property <bool> enabled: true;
+// One of the two big choices on the first screen.
+component BrandCard inherits Rectangle {
+    in property <string> name;
+    in property <string> years;
+    in property <string> needs;
     callback clicked;
-    height: 56px;
-    min-width: 140px;
-    border-radius: 10px;
-    background: !root.enabled ? C.surface : fs.has-focus ? C.text : root.primary ? (ta.has-hover ? #FF6E54 : C.coral) : (ta.has-hover ? rgba(244, 242, 238, 0.22) : C.cta-bg);
-    if fs.has-focus: Rectangle {
+    callback left;
+    callback right;
+    public function take-focus() { fs.focus(); }
+    property <bool> on: fs.has-focus;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    // the same for both, so they share the row in equal halves
+    min-width: 340px;
+    preferred-width: 340px;
+    horizontal-stretch: 1;
+    height: 250px;
+    border-radius: 18px;
+    background: root.on ? C.text : ta.has-hover ? C.surface-2 : C.surface;
+    border-width: root.on ? 0px : 1px;
+    border-color: C.line;
+    if root.on: Rectangle {
         x: -6px;
         y: -6px;
         width: root.width + 12px;
         height: root.height + 12px;
-        border-radius: 14px;
+        border-radius: 23px;
         border-width: 3px;
         border-color: C.coral;
     }
-    HorizontalLayout {
-        padding-left: 28px;
-        padding-right: 28px;
-        Text {
-            text: root.label;
-            font-size: 18px;
-            font-weight: root.primary ? 800 : 600;
-            vertical-alignment: center;
-            horizontal-alignment: center;
-            color: !root.enabled ? C.faint : fs.has-focus ? C.ground : root.primary ? C.on-coral : C.text;
+    VerticalLayout {
+        padding: 32px;
+        spacing: 8px;
+        alignment: end;
+        // a small TV: screen and foot
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                spacing: 5px;
+                Rectangle { width: 68px; height: 42px; border-radius: 6px; border-width: 4px; border-color: C.coral; }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle { width: 30px; height: 4px; border-radius: 2px; background: C.coral; }
+                }
+            }
         }
+        Rectangle { height: 14px; }
+        Text { text: root.name; font-size: 32px; font-weight: 800; color: root.on ? C.ground : C.text; }
+        Text { text: root.years; font-size: 16px; font-weight: 600; color: root.on ? C.surface-2 : C.muted; }
+        Text { text: root.needs; font-size: 15px; color: root.on ? C.faint : C.dim; }
     }
     ta := TouchArea {
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            if root.enabled { fs.focus(); root.clicked(); }
-        }
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
     fs := FocusScope {
-        enabled: root.enabled;
-        // The TouchArea underneath takes clicks (and gives focus); without this the
-        // first click only focused the button and a second click was needed.
         focus-on-click: false;
         key-pressed(e) => {
-            if e.text == Key.Return || e.text == " " {
-                root.clicked();
-                return accept;
-            }
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            if e.text == Key.LeftArrow { root.left(); return accept; }
+            if e.text == Key.RightArrow { root.right(); return accept; }
             reject
         }
-    }
-}
-
-// The five steps along the top: done ones in coral, the current one white.
-component Steps inherits HorizontalLayout {
-    in property <int> current; // 1..5
-    spacing: 8px;
-    for label[i] in ["Developer mode", "Find the TV", "Samsung sign-in", "Install", "Done"]: HorizontalLayout {
-        spacing: 8px;
-        Rectangle {
-            width: 26px;
-            height: 26px;
-            y: 0;
-            border-radius: 13px;
-            background: i + 1 < root.current ? C.coral : i + 1 == root.current ? C.text : C.surface-2;
-            Text {
-                text: i + 1 < root.current ? "✓" : i + 1;
-                font-size: 13px;
-                font-weight: 800;
-                color: i + 1 <= root.current ? C.ground : C.dim;
-            }
-        }
-        Text {
-            text: label;
-            font-size: 14px;
-            font-weight: i + 1 == root.current ? 800 : 600;
-            color: i + 1 == root.current ? C.text : i + 1 < root.current ? C.muted : C.faint;
-            vertical-alignment: center;
-        }
-        if i < 4: Rectangle {
-            width: 24px;
-            height: 2px;
-            y: 12px;
-            background: i + 1 < root.current ? C.coral : C.surface-2;
-        }
-    }
-}
-
-component Kicker inherits Text {
-    font-size: 14px;
-    font-weight: 800;
-    letter-spacing: 1.5px;
-    color: C.coral-text;
-}
-
-component Headline inherits Text {
-    font-size: 38px;
-    font-weight: 800;
-    color: C.text;
-    wrap: word-wrap;
-}
-
-component Body inherits Text {
-    font-size: 18px;
-    color: C.muted;
-    wrap: word-wrap;
-}
-
-// A numbered instruction line.
-component Point inherits HorizontalLayout {
-    in property <string> n;
-    in property <string> text;
-    spacing: 14px;
-    Rectangle {
-        width: 30px;
-        height: 30px;
-        border-radius: 8px;
-        background: C.surface-2;
-        Text { text: root.n; font-size: 15px; font-weight: 800; color: C.text; }
-    }
-    Text {
-        text: root.text;
-        font-size: 18px;
-        color: C.text;
-        wrap: word-wrap;
-        vertical-alignment: center;
-    }
-}
-
-// Three dots that pulse while something is running.
-component Working inherits HorizontalLayout {
-    spacing: 8px;
-    alignment: start;
-    width: 46px;
-    padding-top: 9px;
-    for i in [0, 1, 2]: Rectangle {
-        width: 10px;
-        height: 10px;
-        border-radius: 5px;
-        background: C.coral;
-        opacity: 0.25 + 0.75 * abs(sin(((animation-tick() / 1ms) / 1200 + i / 3) * 360deg));
-    }
-}
-
-component Bar inherits Rectangle {
-    in property <float> value; // 0..1
-    height: 10px;
-    border-radius: 5px;
-    background: C.surface-2;
-    Rectangle {
-        x: 0;
-        width: parent.width * clamp(root.value, 0, 1);
-        height: parent.height;
-        border-radius: 5px;
-        background: C.coral;
-        animate width { duration: 250ms; }
     }
 }
 
@@ -196,45 +85,7 @@ export component AppWindow inherits Window {
     background: C.ground;
     default-font-family: "Manrope";
 
-    // 0 welcome, 1 developer mode, 2 find the TV, 3 sign in, 4 installing, 5 done, 6 problem
-    in property <int> screen;
-    in property <string> my-ip;
     in property <string> version;
-    // find the TV
-    in property <[Tv]> tvs;
-    in property <bool> searching;
-    in property <float> search-progress;
-    in-out property <string> typed-ip;
-    in property <bool> connecting;
-    // sign in
-    in property <bool> adding-tv; // a certificate exists; this TV is new to it
-    in property <bool> signin-waiting;
-    in property <string> signin-step;
-    // installing
-    in property <string> tv-name;
-    in property <float> progress;
-    in property <string> progress-text;
-    // done
-    in property <string> certificate-line;
-    // problem
-    in property <string> problem-title;
-    in property <string> problem-text;
-    in property <string> problem-detail;
-    in property <bool> problem-can-remove;
-    in property <string> problem-back-label: "Back";
-
-    callback begin();
-    callback devmode-done();
-    callback search();
-    callback pick(string);
-    callback connect-typed();
-    callback signin();
-    callback cancel-signin();
-    callback open-app();
-    callback another-tv();
-    callback retry();
-    callback back();
-    callback remove-old();
 
     VerticalLayout {
         padding-left: 56px;
@@ -255,300 +106,48 @@ export component AppWindow inherits Window {
                 width: 150px;
             }
             Rectangle { }
-            if root.screen >= 1 && root.screen <= 5: Steps {
-                current: root.screen;
+            if Picker.brand == 1 && Samsung.screen >= 1 && Samsung.screen <= 5: Steps {
+                labels: ["Developer mode", "Find the TV", "Samsung sign-in", "Install", "Done"];
+                current: Samsung.screen;
+            }
+            if Picker.brand == 2 && Lg.screen >= 1 && Lg.screen <= 5: Steps {
+                labels: ["Developer Mode", "Find the TV", "Passphrase", "Install", "Done"];
+                current: Lg.screen;
             }
         }
 
         Rectangle { height: 36px; }
 
-        // ---------- 0: welcome ----------
-        if root.screen == 0: VerticalLayout {
+        // ---------- which TV? ----------
+        if Picker.brand == 0: VerticalLayout {
             spacing: 18px;
             alignment: center;
-            Kicker { text: "IPTVIEWER FOR SAMSUNG TV"; }
-            Headline { text: "Put IPTViewer on your Samsung TV"; font-size: 46px; }
-            Body {
-                text: "This takes about five minutes the first time. You need the TV's remote, this PC on the same Wi-Fi as the TV, and a free Samsung account.";
-                width: 640px;
-            }
+            Kicker { text: "IPTVIEWER FOR TV"; }
+            Headline { text: "Which TV do you have?"; font-size: 46px; }
+            Body { text: "Pick the make of the TV you want IPTViewer on."; }
             Rectangle { height: 8px; }
-            VerticalLayout {
-                spacing: 12px;
-                Point { n: "1"; text: "Turn on developer mode on the TV"; }
-                Point { n: "2"; text: "Pick your TV from the list"; }
-                Point { n: "3"; text: "Sign in to Samsung (first time only)"; }
-                Point { n: "4"; text: "Wait for the install to finish"; }
-            }
-            Rectangle { height: 12px; }
             HorizontalLayout {
-                alignment: start;
-                Button { label: "Start"; primary: true; clicked => { root.begin(); } }
+                spacing: 24px;
+                samsung := BrandCard {
+                    name: "Samsung TV";
+                    years: "2020 and newer";
+                    needs: "You need a free Samsung account.";
+                    clicked => { Picker.brand = 1; }
+                    right => { lg.take-focus(); }
+                }
+                lg := BrandCard {
+                    name: "LG TV";
+                    years: "2020 and newer";
+                    needs: "You need a free LG developer account.";
+                    clicked => { Picker.brand = 2; }
+                    left => { samsung.take-focus(); }
+                }
             }
             Rectangle { }
         }
 
-        // ---------- 1: developer mode ----------
-        if root.screen == 1: HorizontalLayout {
-            spacing: 48px;
-            VerticalLayout {
-                spacing: 16px;
-                alignment: start;
-                Kicker { text: "STEP 1 · ON THE TV"; }
-                Headline { text: "Turn on developer mode"; }
-                Rectangle { height: 4px; }
-                Point { n: "1"; text: "On the TV, open Apps."; }
-                Point { n: "2"; text: "Press 1 2 3 4 5 on the remote. No number buttons? Press the 123 button for the on-screen number pad."; }
-                Point { n: "3"; text: "Switch Developer mode On, type the address on the right as Host PC IP, and press OK."; }
-                Point { n: "4"; text: "Restart the TV: hold the power button until the Samsung logo shows."; }
-                Body {
-                    text: "Newer TVs: if 1 2 3 4 5 does nothing in Apps, open App Settings inside Apps first. Already done this for this PC? Just go on.";
-                    font-size: 15px;
-                    color: C.dim;
-                }
-                Rectangle { height: 8px; }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 16px;
-                    Button { label: "Done, the TV restarted"; primary: true; clicked => { root.devmode-done(); } }
-                    Button { label: "Back"; clicked => { root.back(); } }
-                }
-            }
-            Rectangle {
-                width: 340px;
-                height: 260px;
-                y: 70px;
-                border-radius: 18px;
-                background: C.surface;
-                border-width: 1px;
-                border-color: C.line;
-                VerticalLayout {
-                    padding: 28px;
-                    spacing: 10px;
-                    alignment: center;
-                    Text { text: "Type this as Host PC IP"; font-size: 15px; font-weight: 600; color: C.muted; horizontal-alignment: center; }
-                    Text {
-                        text: root.my-ip == "" ? "No network" : root.my-ip;
-                        font-size: 44px;
-                        font-weight: 800;
-                        color: C.text;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: root.my-ip == "" ? "Connect this PC to the same Wi-Fi as the TV." : "This PC's address on your home network";
-                        font-size: 14px;
-                        color: C.dim;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-        }
-
-        // ---------- 2: find the TV ----------
-        if root.screen == 2: VerticalLayout {
-            spacing: 14px;
-            Kicker { text: "STEP 2"; }
-            Headline { text: "Pick your TV"; }
-            HorizontalLayout {
-                height: 28px;
-                spacing: 14px;
-                if root.searching: Working { }
-                Text {
-                    text: root.searching ? "Looking on your Wi-Fi… " + round(root.search-progress * 100) + "%" : root.tvs.length == 0 ? "No Samsung TV found. Is it on and on the same Wi-Fi?" : "Found " + root.tvs.length + (root.tvs.length == 1 ? " TV" : " TVs") + ". Click yours.";
-                    font-size: 16px;
-                    color: C.muted;
-                    vertical-alignment: center;
-                }
-            }
-            Flickable {
-                min-height: 180px;
-                VerticalLayout {
-                    spacing: 10px;
-                    alignment: start;
-                    for tv in root.tvs: Rectangle {
-                        height: 78px;
-                        border-radius: 12px;
-                        background: tvta.has-hover || tvfs.has-focus ? C.surface-2 : C.surface;
-                        border-width: tvfs.has-focus ? 3px : 0px;
-                        border-color: C.coral;
-                        HorizontalLayout {
-                            padding-left: 22px;
-                            padding-right: 22px;
-                            spacing: 18px;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 4px;
-                                Text { text: tv.name; font-size: 19px; font-weight: 800; color: C.text; }
-                                Text { text: tv.model + "  ·  " + tv.ip; font-size: 14px; color: C.dim; }
-                            }
-                            Rectangle { }
-                            Text {
-                                text: tv.status;
-                                font-size: 15px;
-                                font-weight: 600;
-                                color: tv.ready ? C.good : C.coral-text;
-                                vertical-alignment: center;
-                                horizontal-alignment: right;
-                                wrap: word-wrap;
-                                width: 340px;
-                            }
-                        }
-                        tvta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { if !root.connecting { tvfs.focus(); root.pick(tv.ip); } }
-                        }
-                        tvfs := FocusScope {
-                            focus-on-click: false;
-                            key-pressed(e) => {
-                                if e.text == Key.Return || e.text == " " { root.pick(tv.ip); return accept; }
-                                reject
-                            }
-                        }
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 14px;
-                height: 56px;
-                Text { text: "Or type the TV's address:"; font-size: 16px; color: C.muted; vertical-alignment: center; }
-                Rectangle {
-                    width: 220px;
-                    border-radius: 10px;
-                    background: C.field;
-                    border-width: ip.has-focus ? 2px : 1px;
-                    border-color: ip.has-focus ? C.coral : C.line;
-                    ip := TextInput {
-                        x: 16px;
-                        width: parent.width - 32px;
-                        text <=> root.typed-ip;
-                        font-size: 18px;
-                        color: C.text;
-                        vertical-alignment: center;
-                        single-line: true;
-                        accepted => { root.connect-typed(); }
-                    }
-                    if root.typed-ip == "": Text {
-                        x: 16px;
-                        text: "192.168.1.50";
-                        font-size: 18px;
-                        color: C.faint;
-                    }
-                }
-                Button { label: "Connect"; enabled: !root.connecting && root.typed-ip != ""; clicked => { root.connect-typed(); } }
-                Rectangle { }
-                Button { label: "Search again"; enabled: !root.searching && !root.connecting; clicked => { root.search(); } }
-                Button { label: "Back"; clicked => { root.back(); } }
-            }
-            if root.connecting: HorizontalLayout {
-                spacing: 12px;
-                height: 24px;
-                Working { }
-                Text { text: "Connecting to the TV…"; font-size: 15px; color: C.muted; vertical-alignment: center; }
-            }
-        }
-
-        // ---------- 3: Samsung sign-in ----------
-        if root.screen == 3: VerticalLayout {
-            spacing: 16px;
-            alignment: start;
-            Kicker { text: "STEP 3"; }
-            Headline { text: root.adding-tv ? "Add " + root.tv-name + " to your certificate" : "Sign in to Samsung"; }
-            Body {
-                width: 700px;
-                text: root.adding-tv
-                    ? "Your Samsung certificate does not list this TV yet. Sign in to Samsung once more and it is added. Your other TVs keep working."
-                    : "Samsung only lets a TV install apps signed with a certificate made for that TV. Sign in to your own Samsung account and the installer makes one, then keeps it on this PC for updates and more TVs.";
-            }
-            Body {
-                width: 700px;
-                font-size: 15px;
-                color: C.dim;
-                text: "Your browser opens Samsung's own sign-in page. Your password goes only to Samsung: the installer never sees it. No Samsung account? Make a free one on that page.";
-            }
-            Rectangle { height: 8px; }
-            if !root.signin-waiting: HorizontalLayout {
-                alignment: start;
-                spacing: 16px;
-                Button { label: "Sign in to Samsung"; primary: true; clicked => { root.signin(); } }
-                Button { label: "Back"; clicked => { root.back(); } }
-            }
-            if root.signin-waiting: VerticalLayout {
-                spacing: 18px;
-                HorizontalLayout {
-                    spacing: 14px;
-                    height: 28px;
-                    Working { }
-                    Text {
-                        text: root.signin-step == "" ? "Finish signing in in your browser, then come back here." : root.signin-step;
-                        font-size: 17px;
-                        color: C.text;
-                        vertical-alignment: center;
-                    }
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    Button { label: "Cancel"; clicked => { root.cancel-signin(); } }
-                }
-            }
-        }
-
-        // ---------- 4: installing ----------
-        if root.screen == 4: VerticalLayout {
-            spacing: 20px;
-            alignment: center;
-            Kicker { text: "STEP 4"; }
-            Headline { text: "Installing on " + root.tv-name; }
-            Bar { value: root.progress; width: 640px; }
-            HorizontalLayout {
-                spacing: 14px;
-                height: 28px;
-                Working { }
-                Text { text: root.progress-text; font-size: 17px; color: C.muted; vertical-alignment: center; }
-            }
-            Body { text: "Keep the TV on until this finishes."; font-size: 15px; color: C.dim; }
-            Rectangle { }
-        }
-
-        // ---------- 5: done ----------
-        if root.screen == 5: VerticalLayout {
-            spacing: 18px;
-            alignment: center;
-            Kicker { text: "DONE"; }
-            Headline { text: "IPTViewer is on " + root.tv-name; font-size: 46px; }
-            Body {
-                width: 700px;
-                text: "Find it in the TV's Apps. Sign in there with your IPTV provider's details. To update it later, run this installer again: no sign-in needed.";
-            }
-            if root.certificate-line != "": Body { text: root.certificate-line; font-size: 15px; color: C.dim; }
-            Rectangle { height: 8px; }
-            HorizontalLayout {
-                alignment: start;
-                spacing: 16px;
-                Button { label: "Open it on the TV"; primary: true; clicked => { root.open-app(); } }
-                Button { label: "Install on another TV"; clicked => { root.another-tv(); } }
-            }
-            Rectangle { }
-        }
-
-        // ---------- 6: a problem ----------
-        if root.screen == 6: VerticalLayout {
-            spacing: 16px;
-            alignment: start;
-            Kicker { text: "SOMETHING STOPPED"; }
-            Headline { text: root.problem-title; }
-            Body { text: root.problem-text; width: 720px; color: C.text; }
-            if root.problem-detail != "": Body { text: "Details: " + root.problem-detail; width: 720px; font-size: 13px; color: C.faint; }
-            Rectangle { height: 8px; }
-            HorizontalLayout {
-                alignment: start;
-                spacing: 16px;
-                Button { label: "Try again"; primary: true; clicked => { root.retry(); } }
-                if root.problem-can-remove: Button { label: "Remove the old IPTViewer and install"; clicked => { root.remove-old(); } }
-                Button { label: root.problem-back-label; clicked => { root.back(); } }
-            }
-            Rectangle { }
-        }
+        if Picker.brand == 1: SamsungScreens { }
+        if Picker.brand == 2: LgScreens { }
 
         if root.version != "": Text {
             text: root.version;

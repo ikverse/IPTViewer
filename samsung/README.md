@@ -12,7 +12,7 @@ The easy way needs only a Windows PC on the same Wi-Fi as the TV:
 
 1. Download `IPTViewerInstaller.exe` from the newest
    [`tv-v…` release](https://github.com/ikverse/IPTViewer/releases?q=tv-v).
-2. Run it and follow its five steps: turn on Developer mode on the TV, pick the TV, sign in
+2. Run it, choose **Samsung TV** and follow its five steps: turn on Developer mode on the TV, pick the TV, sign in
    to your own Samsung account (Samsung needs a certificate made for your TV), install.
 
 Step by step with pictures: [Install on a Samsung TV](../docs/install-on-samsung-tv.md).
@@ -81,10 +81,14 @@ npm run package     # builds dist/ and dist/IPTViewer-unsigned.wgt
 
 ### How to release
 
-1. Raise `version` in `config.xml`, and the same in `package.json`. Only the TV version:
-   the PC and Android have their own.
-2. Build the package as above, and the installer with `pc\build-release.ps1 -Installer`.
-3. Make a GitHub release tagged `tv-vX.Y.Z` with `IPTViewer-SamsungTV-unsigned.wgt` and
-   `IPTViewerInstaller.exe` attached. The TV app does not update itself: run the installer
+The Samsung and LG TV apps share one version and one release; the PC and Android have their own.
+
+1. Raise `version` in `config.xml` and `package.json` here, and the same in `lg/appinfo.json`
+   and `lg/package.json`.
+2. Build the installer with `pc\build-release.ps1 -Installer`: it makes both TV packages and
+   carries them.
+3. Make a GitHub release tagged `tv-vX.Y.Z` with `IPTViewer-SamsungTV-unsigned.wgt`
+   (`dist/IPTViewer-unsigned.wgt`), `lg/dist/IPTViewer-LG.ipk` and `IPTViewerInstaller.exe`
+   attached. The TV app does not update itself: run the installer
    again. More detail:
 [samsung-tv.md](../docs/samsung-tv.md), [samsung-architecture.md](../docs/samsung-architecture.md).

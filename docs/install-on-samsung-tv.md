@@ -1,7 +1,7 @@
 # Putting IPTViewer on a Samsung TV
 
 IPTViewer is not in Samsung's app store. You put it on your TV yourself with
-**IPTViewer Installer**, a small program for a Windows PC. It takes about five minutes the
+**IPTViewer Installer**, a small program for a Windows PC (the same one as for LG TVs). It takes about five minutes the
 first time, and under a minute for updates.
 
 Works on Samsung TVs from **2020 and newer**.
@@ -17,7 +17,12 @@ Works on Samsung TVs from **2020 and newer**.
 The first time you open it, Windows may say *"Windows protected your PC"*: the installer is not
 signed by Microsoft. Click **More info**, then **Run anyway**.
 
-![The installer's first screen](images/installer/0-welcome.png)
+![The first screen: which TV do you have?](images/installer/choose.png)
+
+Click **Samsung TV** (or use the arrow keys and Enter), then **Start**. The installer asks this every
+time it opens; **Back** on the next screen returns to it.
+
+![The Samsung steps](images/installer/0-welcome.png)
 
 ## Step 1: Turn on developer mode on the TV
 
@@ -86,7 +91,7 @@ the remote. Sign in with your IPTV provider's details, as on the PC.
 
 ## Updating
 
-Run the newer `IPTViewerInstaller.exe` and pick the TV again. No Samsung sign-in is needed.
+Run the newer `IPTViewerInstaller.exe`, choose **Samsung TV** and pick the TV again. No Samsung sign-in is needed.
 Your saved settings, sign-in and watch positions should stay on the TV; exporting your settings
 first (Settings › Export settings, to a USB stick) is a good habit until this has been checked on more TVs.
 
@@ -117,8 +122,8 @@ The installer says what stopped it and what to do. The common cases:
 
 ## For developers
 
-Building the installer: in `samsung/`, run `npm run package -- --unsigned` (makes
-`samsung/dist/IPTViewer-unsigned.wgt`, which the installer carries), then in `pc/`,
-`cargo build --release -p iptviewer-installer`. The result is
+Building the installer: in `pc/`, `cargo build --release -p iptviewer-installer`. It makes both
+TV apps first (here `npm run package -- --unsigned` in `samsung/`, which gives
+`samsung/dist/IPTViewer-unsigned.wgt`) and carries them. The result is
 `pc/target/release/IPTViewerInstaller.exe`. How it works is in `installer/core/src/lib.rs`. The
 Tizen Studio route for development is still in `samsung/build/INSTALL-ON-TV.md`.

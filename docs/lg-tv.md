@@ -24,7 +24,7 @@ the remote and the screens; this file says only what is different on LG.
 |---|---|---|
 | Video | Samsung AVPlay | The page's own video element, which webOS plays in hardware (`lg/platform/player.ts`) |
 | Package | `.wgt`, signed with a Samsung certificate made for the TV | `.ipk`, no certificate, written by `lg/build/package.mjs` (no LG tool needed) |
-| Install | Developer mode on the TV, Samsung account in the browser | The **Developer Mode** app on the TV with an LG developer account, then `IPTViewerInstaller-LG.exe` |
+| Install | Developer mode on the TV, Samsung account in the browser | The **Developer Mode** app on the TV with an LG developer account, then `IPTViewerInstaller.exe` (one installer for both TVs: it asks Samsung or LG first) |
 | Oldest TV | 2020 (Tizen 5.5, Chromium 69) | 2020 (webOS 5, Chromium 68) |
 | Login storage | Samsung's Key Manager, else private storage | The app's private storage (LG has no secure key store for apps) |
 | Export / Import settings | A USB stick | Left out: LG gives apps no USB stick. The IPTViewer account carries the settings |
@@ -79,12 +79,8 @@ npm run package      # the LG check, the brain, the build, then dist/IPTViewer-L
 
 ### How to release
 
-1. Raise `version` in `lg/appinfo.json`, and the same in `lg/package.json`. Only the LG
-   version: the other apps have their own.
-2. `npm run package` in `lg/`, then `pc\build-release.ps1 -InstallerLG`.
-3. A GitHub release tagged `lg-vX.Y.Z` with `IPTViewer-LG.ipk` and
-   `IPTViewerInstaller-LG.exe` attached. The TV app does not update itself: run the
-   installer again.
+The LG and Samsung TV apps have one version and one release, `tv-vX.Y.Z` (from 1.2.0 on),
+because one installer carries both. The steps are in `samsung/README.md`.
 
 ## Checks (2026-12-23)
 

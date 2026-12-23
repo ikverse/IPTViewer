@@ -1,0 +1,338 @@
+// The Samsung TV steps: developer mode, find the TV, Samsung sign-in, install, done.
+
+import { Bar, Body, Button, C, Headline, Kicker, Picker, Point, Tv, Working } from "parts.slint";
+
+// What src/samsung.rs shows and hears.
+export global Samsung {
+    // 0 welcome, 1 developer mode, 2 find the TV, 3 sign in, 4 installing, 5 done, 6 problem
+    in property <int> screen;
+    in property <string> my-ip;
+    // find the TV
+    in property <[Tv]> tvs;
+    in property <bool> searching;
+    in property <float> search-progress;
+    in-out property <string> typed-ip;
+    in property <bool> connecting;
+    // sign in
+    in property <bool> adding-tv; // a certificate exists; this TV is new to it
+    in property <bool> signin-waiting;
+    in property <string> signin-step;
+    // installing
+    in property <string> tv-name;
+    in property <float> progress;
+    in property <string> progress-text;
+    // done
+    in property <string> certificate-line;
+    // problem
+    in property <string> problem-title;
+    in property <string> problem-text;
+    in property <string> problem-detail;
+    in property <bool> problem-can-remove;
+    in property <string> problem-back-label: "Back";
+
+    callback begin();
+    callback devmode-done();
+    callback search();
+    callback pick(string);
+    callback connect-typed();
+    callback signin();
+    callback cancel-signin();
+    callback open-app();
+    callback another-tv();
+    callback retry();
+    callback back();
+    callback remove-old();
+}
+
+export component SamsungScreens inherits VerticalLayout {
+    // ---------- 0: welcome ----------
+    if Samsung.screen == 0: VerticalLayout {
+        spacing: 18px;
+        alignment: center;
+        Kicker { text: "IPTVIEWER FOR SAMSUNG TV"; }
+        Headline { text: "Put IPTViewer on your Samsung TV"; font-size: 46px; }
+        Body {
+            text: "This takes about five minutes the first time. You need the TV's remote, this PC on the same Wi-Fi as the TV, and a free Samsung account.";
+            width: 640px;
+        }
+        Rectangle { height: 8px; }
+        VerticalLayout {
+            spacing: 12px;
+            Point { n: "1"; text: "Turn on developer mode on the TV"; }
+            Point { n: "2"; text: "Pick your TV from the list"; }
+            Point { n: "3"; text: "Sign in to Samsung (first time only)"; }
+            Point { n: "4"; text: "Wait for the install to finish"; }
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Start"; primary: true; clicked => { Samsung.begin(); } }
+            // not while a TV is being connected: its install would go on unseen
+            Button { label: "Back"; enabled: !Samsung.connecting; clicked => { Picker.brand = 0; } }
+        }
+        Rectangle { }
+    }
+
+    // ---------- 1: developer mode ----------
+    if Samsung.screen == 1: HorizontalLayout {
+        spacing: 48px;
+        VerticalLayout {
+            spacing: 16px;
+            alignment: start;
+            Kicker { text: "STEP 1 · ON THE TV"; }
+            Headline { text: "Turn on developer mode"; }
+            Rectangle { height: 4px; }
+            Point { n: "1"; text: "On the TV, open Apps."; }
+            Point { n: "2"; text: "Press 1 2 3 4 5 on the remote. No number buttons? Press the 123 button for the on-screen number pad."; }
+            Point { n: "3"; text: "Switch Developer mode On, type the address on the right as Host PC IP, and press OK."; }
+            Point { n: "4"; text: "Restart the TV: hold the power button until the Samsung logo shows."; }
+            Body {
+                text: "Newer TVs: if 1 2 3 4 5 does nothing in Apps, open App Settings inside Apps first. Already done this for this PC? Just go on.";
+                font-size: 15px;
+                color: C.dim;
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 16px;
+                Button { label: "Done, the TV restarted"; primary: true; clicked => { Samsung.devmode-done(); } }
+                Button { label: "Back"; clicked => { Samsung.back(); } }
+            }
+        }
+        Rectangle {
+            width: 340px;
+            height: 260px;
+            y: 70px;
+            border-radius: 18px;
+            background: C.surface;
+            border-width: 1px;
+            border-color: C.line;
+            VerticalLayout {
+                padding: 28px;
+                spacing: 10px;
+                alignment: center;
+                Text { text: "Type this as Host PC IP"; font-size: 15px; font-weight: 600; color: C.muted; horizontal-alignment: center; }
+                Text {
+                    text: Samsung.my-ip == "" ? "No network" : Samsung.my-ip;
+                    font-size: 44px;
+                    font-weight: 800;
+                    color: C.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Samsung.my-ip == "" ? "Connect this PC to the same Wi-Fi as the TV." : "This PC's address on your home network";
+                    font-size: 14px;
+                    color: C.dim;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // ---------- 2: find the TV ----------
+    if Samsung.screen == 2: VerticalLayout {
+        spacing: 14px;
+        Kicker { text: "STEP 2"; }
+        Headline { text: "Pick your TV"; }
+        HorizontalLayout {
+            height: 28px;
+            spacing: 14px;
+            if Samsung.searching: Working { }
+            Text {
+                text: Samsung.searching ? "Looking on your Wi-Fi… " + round(Samsung.search-progress * 100) + "%" : Samsung.tvs.length == 0 ? "No Samsung TV found. Is it on and on the same Wi-Fi?" : "Found " + Samsung.tvs.length + (Samsung.tvs.length == 1 ? " TV" : " TVs") + ". Click yours.";
+                font-size: 16px;
+                color: C.muted;
+                vertical-alignment: center;
+            }
+        }
+        Flickable {
+            min-height: 180px;
+            VerticalLayout {
+                spacing: 10px;
+                alignment: start;
+                for tv in Samsung.tvs: Rectangle {
+                    height: 78px;
+                    border-radius: 12px;
+                    background: tvta.has-hover || tvfs.has-focus ? C.surface-2 : C.surface;
+                    border-width: tvfs.has-focus ? 3px : 0px;
+                    border-color: C.coral;
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 18px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: tv.name; font-size: 19px; font-weight: 800; color: C.text; }
+                            Text { text: tv.model + "  ·  " + tv.ip; font-size: 14px; color: C.dim; }
+                        }
+                        Rectangle { }
+                        Text {
+                            text: tv.status;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: tv.ready ? C.good : C.coral-text;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                            width: 340px;
+                        }
+                    }
+                    tvta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { if !Samsung.connecting { tvfs.focus(); Samsung.pick(tv.ip); } }
+                    }
+                    tvfs := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if e.text == Key.Return || e.text == " " { Samsung.pick(tv.ip); return accept; }
+                            reject
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 56px;
+            Text { text: "Or type the TV's address:"; font-size: 16px; color: C.muted; vertical-alignment: center; }
+            Rectangle {
+                width: 220px;
+                border-radius: 10px;
+                background: C.field;
+                border-width: ip.has-focus ? 2px : 1px;
+                border-color: ip.has-focus ? C.coral : C.line;
+                ip := TextInput {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text <=> Samsung.typed-ip;
+                    font-size: 18px;
+                    color: C.text;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accepted => { Samsung.connect-typed(); }
+                }
+                if Samsung.typed-ip == "": Text {
+                    x: 16px;
+                    text: "192.168.1.50";
+                    font-size: 18px;
+                    color: C.faint;
+                }
+            }
+            Button { label: "Connect"; enabled: !Samsung.connecting && Samsung.typed-ip != ""; clicked => { Samsung.connect-typed(); } }
+            Rectangle { }
+            Button { label: "Search again"; enabled: !Samsung.searching && !Samsung.connecting; clicked => { Samsung.search(); } }
+            Button { label: "Back"; clicked => { Samsung.back(); } }
+        }
+        if Samsung.connecting: HorizontalLayout {
+            spacing: 12px;
+            height: 24px;
+            Working { }
+            Text { text: "Connecting to the TV…"; font-size: 15px; color: C.muted; vertical-alignment: center; }
+        }
+    }
+
+    // ---------- 3: Samsung sign-in ----------
+    if Samsung.screen == 3: VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        Kicker { text: "STEP 3"; }
+        Headline { text: Samsung.adding-tv ? "Add " + Samsung.tv-name + " to your certificate" : "Sign in to Samsung"; }
+        Body {
+            width: 700px;
+            text: Samsung.adding-tv
+                ? "Your Samsung certificate does not list this TV yet. Sign in to Samsung once more and it is added. Your other TVs keep working."
+                : "Samsung only lets a TV install apps signed with a certificate made for that TV. Sign in to your own Samsung account and the installer makes one, then keeps it on this PC for updates and more TVs.";
+        }
+        Body {
+            width: 700px;
+            font-size: 15px;
+            color: C.dim;
+            text: "Your browser opens Samsung's own sign-in page. Your password goes only to Samsung: the installer never sees it. No Samsung account? Make a free one on that page.";
+        }
+        Rectangle { height: 8px; }
+        if !Samsung.signin-waiting: HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Sign in to Samsung"; primary: true; clicked => { Samsung.signin(); } }
+            Button { label: "Back"; clicked => { Samsung.back(); } }
+        }
+        if Samsung.signin-waiting: VerticalLayout {
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 14px;
+                height: 28px;
+                Working { }
+                Text {
+                    text: Samsung.signin-step == "" ? "Finish signing in in your browser, then come back here." : Samsung.signin-step;
+                    font-size: 17px;
+                    color: C.text;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button { label: "Cancel"; clicked => { Samsung.cancel-signin(); } }
+            }
+        }
+    }
+
+    // ---------- 4: installing ----------
+    if Samsung.screen == 4: VerticalLayout {
+        spacing: 20px;
+        alignment: center;
+        Kicker { text: "STEP 4"; }
+        Headline { text: "Installing on " + Samsung.tv-name; }
+        Bar { value: Samsung.progress; width: 640px; }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 28px;
+            Working { }
+            Text { text: Samsung.progress-text; font-size: 17px; color: C.muted; vertical-alignment: center; }
+        }
+        Body { text: "Keep the TV on until this finishes."; font-size: 15px; color: C.dim; }
+        Rectangle { }
+    }
+
+    // ---------- 5: done ----------
+    if Samsung.screen == 5: VerticalLayout {
+        spacing: 18px;
+        alignment: center;
+        Kicker { text: "DONE"; }
+        Headline { text: "IPTViewer is on " + Samsung.tv-name; font-size: 46px; }
+        Body {
+            width: 700px;
+            text: "Find it in the TV's Apps. Sign in there with your IPTV provider's details. To update it later, run this installer again: no sign-in needed.";
+        }
+        if Samsung.certificate-line != "": Body { text: Samsung.certificate-line; font-size: 15px; color: C.dim; }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Open it on the TV"; primary: true; clicked => { Samsung.open-app(); } }
+            Button { label: "Install on another TV"; clicked => { Samsung.another-tv(); } }
+        }
+        Rectangle { }
+    }
+
+    // ---------- 6: a problem ----------
+    if Samsung.screen == 6: VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        Kicker { text: "SOMETHING STOPPED"; }
+        Headline { text: Samsung.problem-title; }
+        Body { text: Samsung.problem-text; width: 720px; color: C.text; }
+        if Samsung.problem-detail != "": Body { text: "Details: " + Samsung.problem-detail; width: 720px; font-size: 13px; color: C.faint; }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Try again"; primary: true; clicked => { Samsung.retry(); } }
+            if Samsung.problem-can-remove: Button { label: "Remove the old IPTViewer and install"; clicked => { Samsung.remove-old(); } }
+            Button { label: Samsung.problem-back-label; clicked => { Samsung.back(); } }
+        }
+        Rectangle { }
+    }
+}

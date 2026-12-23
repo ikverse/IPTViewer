@@ -1,21 +1,17 @@
-//! IPTViewer Installer for Windows: puts IPTViewer on an LG TV (webOS).
+//! The LG TV (webOS) steps.
 //!
-//! The screens are in ui/installer.slint; the work (finding the TV, its key, SSH, the install,
-//! the developer-mode time) is in installer/core/src/lg.rs. Every slow step runs on its own
-//! thread and reports back to the window. Each TV's key is kept, unlocked, in
+//! The screens are in ui/lg.slint; the work (finding the TV, its key, SSH, the install, the
+//! developer-mode time) is in installer/core/src/lg.rs. Every slow step runs on its own thread
+//! and reports back to the window. Each TV's key is kept, unlocked, in
 //! %APPDATA%\IPTViewer Installer\lg. The passphrase typed here is used once to unlock that key
 //! and is not kept.
-
-// no console window in the release build
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use iptviewer_installer_core::lg::{self, APP_ID, Error, Keys, Kind, Tv as LgTv};
+use crate::{AppWindow, Lg, Tv, open_browser};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
-
-slint::include_modules!();
 
 /// The TV app (lg/dist/IPTViewer-LG.ipk at build time).
 static IPK: &[u8] = include_bytes!(env!("IPTVIEWER_IPK"));
@@ -67,8 +63,8 @@ impl Ctx {
     }
 
     /// Runs `f` on the window's thread.
-    fn ui(&self, f: impl FnOnce(&AppWindow) + Send + 'static) {
-        self.ui.upgrade_in_event_loop(move |w| f(&w)).ok();
+    fn ui(&self, f: impl FnOnce(&Lg) + Send + 'static) {
+        self.ui.upgrade_in_event_loop(move |w| f(&w.global::<Lg>())).ok();
     }
 
     fn screen(&self, n: i32) {
@@ -240,7 +236,7 @@ fn search(ctx: &Ctx) {
         let found = lg::discover(move |n, total| {
             if n % 8 == 0 || n == total {
                 let p = n as f32 / total.max(1) as f32;
-                ui.upgrade_in_event_loop(move |w| w.set_search_progress(p)).ok();
+                ui.upgrade_in_event_loop(move |w| w.global::<Lg>().set_search_progress(p)).ok();
             }
         });
         c.st().found = found.iter().map(|t| (t.ip.clone(), t.name.clone())).collect();
@@ -358,10 +354,6 @@ fn use_passphrase(ctx: &Ctx, passphrase: String) {
     });
 }
 
-fn open_browser(url: &str) {
-    std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().ok();
-}
-
 fn progress(ctx: &Ctx, value: f32, text: String) {
     ctx.ui(move |w| {
         w.set_progress(value);
@@ -459,10 +451,10 @@ fn launch(ctx: &Ctx) {
     });
 }
 
-fn main() -> Result<(), slint::PlatformError> {
-    let w = AppWindow::new()?;
-    w.set_version(format!("IPTViewer Installer for LG TV {}", env!("CARGO_PKG_VERSION")).into());
-    let ctx = Ctx { ui: w.as_weak(), st: Arc::new(Mutex::new(State::default())), keys: Arc::new(Keys::new(keys_dir())) };
+/// Joins these steps to the window.
+pub fn setup(window: &AppWindow) {
+    let w = window.global::<Lg>();
+    let ctx = Ctx { ui: window.as_weak(), st: Arc::new(Mutex::new(State::default())), keys: Arc::new(Keys::new(keys_dir())) };
 
     let c = ctx.clone();
     w.on_begin(move || c.screen(DEVMODE));
@@ -477,16 +469,18 @@ fn main() -> Result<(), slint::PlatformError> {
     let c = ctx.clone();
     w.on_pick(move |ip| connect(&c, ip.to_string()));
     let c = ctx.clone();
-    let weak = w.as_weak();
+    let weak = window.as_weak();
     w.on_connect_typed(move || {
         if let Some(w) = weak.upgrade() {
+            let w = w.global::<Lg>();
             connect(&c, w.get_typed_ip().to_string());
         }
     });
     let c = ctx.clone();
-    let weak = w.as_weak();
+    let weak = window.as_weak();
     w.on_use_passphrase(move || {
         if let Some(w) = weak.upgrade() {
+            let w = w.global::<Lg>();
             if !w.get_passphrase_busy() {
                 use_passphrase(&c, w.get_passphrase().to_string());
             }
@@ -498,9 +492,10 @@ fn main() -> Result<(), slint::PlatformError> {
         std::thread::spawn(move || install(&c2, false));
     });
     let c = ctx.clone();
-    let weak = w.as_weak();
+    let weak = window.as_weak();
     w.on_extend(move || {
         if let Some(w) = weak.upgrade() {
+            let w = w.global::<Lg>();
             extend(&c, w.get_screen());
         }
     });
@@ -555,9 +550,10 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let c = ctx.clone();
-    let weak = w.as_weak();
+    let weak = window.as_weak();
     w.on_back(move || {
         let Some(w) = weak.upgrade() else { return };
+        let w = w.global::<Lg>();
         let (again, came_from) = {
             let st = c.st();
             (st.again, st.came_from)
@@ -577,8 +573,6 @@ fn main() -> Result<(), slint::PlatformError> {
             _ => w.set_screen(WELCOME),
         }
     });
-
-    w.run()
 }
 
 #[cfg(test)]

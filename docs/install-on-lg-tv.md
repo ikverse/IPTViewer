@@ -1,7 +1,7 @@
 # Putting IPTViewer on an LG TV
 
 IPTViewer is not in LG's app store. You put it on your TV yourself with
-**IPTViewer Installer for LG**, a small program for a Windows PC.
+**IPTViewer Installer**, a small program for a Windows PC (the same one as for Samsung TVs).
 
 Works on LG TVs (webOS) from **2020 and newer**.
 
@@ -14,7 +14,7 @@ Works on LG TVs (webOS) from **2020 and newer**.
 - A Windows 10 or 11 PC on the **same Wi-Fi** (or home network) as the TV.
 - An **LG developer account**. It is free: make one at `webostv.developer.lge.com`
   (Sign in › Create account). LG asks for it before a TV accepts apps from outside its store.
-- `IPTViewerInstaller-LG.exe`.
+- `IPTViewerInstaller.exe`.
 
 The first time you open it, Windows may say *"Windows protected your PC"*: the installer is not
 signed by Microsoft. Click **More info**, then **Run anyway**.
@@ -23,7 +23,12 @@ The installer uses Windows' own **OpenSSH Client** to talk to the TV. Windows 10
 it already. If the installer says it is missing: **Settings › System › Optional features ›
 Add a feature › OpenSSH Client**.
 
-![The installer's first screen](images/installer-lg/0-welcome.png)
+![The first screen: which TV do you have?](images/installer/choose.png)
+
+Click **LG TV** (or use the arrow keys and Enter), then **Start**. The installer asks this every
+time it opens; **Back** on the next screen returns to it.
+
+![The LG steps](images/installer-lg/0-welcome.png)
 
 ## Step 1: Turn on Developer Mode on the TV
 
@@ -101,7 +106,7 @@ brings them back.
 
 ## Updating
 
-Run the newer `IPTViewerInstaller-LG.exe` and pick the TV again. No passphrase is needed.
+Run the newer `IPTViewerInstaller.exe`, choose **LG TV** and pick the TV again. No passphrase is needed.
 
 ## When something goes wrong
 
@@ -117,8 +122,8 @@ The installer says what stopped it and what to do. The common cases:
 
 ## For developers
 
-Building the installer: in `lg/`, run `npm run package` (makes `lg/dist/IPTViewer-LG.ipk`,
-which the installer carries), then in `pc/`, `cargo build --release -p iptviewer-installer-lg`,
-or `pc\build-release.ps1 -InstallerLG`. The result is `IPTViewerInstaller-LG.exe`. How it
-talks to the TV is in `installer/core/src/lg.rs`. LG's own tools (`ares-install` from
+Building the installer: in `pc/`, `cargo build --release -p iptviewer-installer`, or
+`pc\build-release.ps1 -Installer`. It makes both TV apps first (here `npm run package` in `lg/`,
+which gives `lg/dist/IPTViewer-LG.ipk`) and carries them. The result is `IPTViewerInstaller.exe`.
+The LG steps are in `installer/pc/src/lg.rs`, how it talks to the TV in `installer/core/src/lg.rs`. LG's own tools (`ares-install` from
 `@webos-tools/cli`) install the same `.ipk` by hand.

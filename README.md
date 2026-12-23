@@ -32,16 +32,16 @@ them.
 ## Download
 
 Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/releases). Each app has its own version and its own
-releases: `pc-v…` for the PC, `android-v…` for Android, `tv-v…` for the Samsung TV, `lg-v…` for the LG TV (the
+releases: `pc-v…` for the PC, `android-v…` for Android, `tv-v…` for the Samsung and LG TVs together (the
 releases before them are tagged by date). The PC and Android apps update themselves.
 
 | Device | File | How to install |
 |---|---|---|
 | Windows PC (10 and 11, 64-bit) | `IPTViewer-PC.exe` | One file: put it anywhere and run it. [More](pc/README.md#install) |
 | Android phone, tablet, foldable, Google TV (Android 7+) | `IPTViewer-Android.apk` | [Install on Android](docs/install-on-android.md) |
-| Samsung TV (2020 and newer) | `IPTViewerInstaller.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on a Samsung TV](docs/install-on-samsung-tv.md) |
+| Samsung TV or LG TV (2020 and newer) | `IPTViewerInstaller.exe` | One installer for both: run it on a Windows PC on the same Wi-Fi and choose Samsung or LG. [Install on a Samsung TV](docs/install-on-samsung-tv.md) · [Install on an LG TV](docs/install-on-lg-tv.md) (not yet tried on an LG TV) |
 | Samsung TV, by hand | `IPTViewer-SamsungTV-unsigned.wgt` | The TV app package itself, for Tizen Studio users |
-| LG TV (2020 and newer) | `IPTViewerInstaller-LG.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on an LG TV](docs/install-on-lg-tv.md). Not yet tried on an LG TV |
+| LG TV, by hand | `IPTViewer-LG.ipk` | The TV app package itself, for users of LG's own tools |
 
 The apps are installed directly. They are not in any app store.
 
@@ -94,9 +94,10 @@ The apps are installed directly. They are not in any app store.
 
 ## Privacy
 
-- The IPTV password is stored only in the device's own safe store (the Windows credential
-  store, the Android Keystore, the Samsung TV's key manager). It is **never synced** and never
-  written into a log or an error message.
+- The IPTV password is stored only on the device, in its own safe store (the Windows credential
+  store, the Android Keystore, the Samsung TV's key manager). LG gives apps no such store, so on
+  an LG TV it stays in the app's own storage on the TV. It is **never synced** and never written
+  into a log or an error message.
 - There are no ads, no analytics and no tracking.
 - Posters and the match schedule come from free public services that need no key.
 

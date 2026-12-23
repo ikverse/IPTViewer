@@ -15,8 +15,9 @@ A Windows PC on the same Wi-Fi as the TV:
 
 1. On the TV, install LG's **Developer Mode** app from the LG Content Store and sign in to it
    with a free LG developer account.
-2. Run `IPTViewerInstaller-LG.exe` from the newest
-   [`lg-v…` release](https://github.com/ikverse/IPTViewer/releases?q=lg-v) and follow its steps.
+2. Run `IPTViewerInstaller.exe` from the newest
+   [`tv-v…` release](https://github.com/ikverse/IPTViewer/releases?q=tv-v), choose **LG TV** and
+   follow its steps. The same installer serves Samsung TVs.
 
 Step by step: [Install on an LG TV](../docs/install-on-lg-tv.md). LG's developer mode runs
 out and has to be extended now and then; the installer does that too.

@@ -1,0 +1,192 @@
+// What every installer screen is made of, in the IPTViewer look (brand/README.md,
+// pc/crates/ui/ui/theme.slint): dark ground, Manrope, coral for the main action, white fill +
+// coral ring on the focused control. The screens are in samsung.slint and lg.slint.
+
+export global C {
+    out property <color> ground: #0B0B0F;
+    out property <color> text: #F4F2EE;
+    out property <color> coral: #FF5A3C;
+    out property <color> coral-text: #FF8A72;
+    out property <color> on-coral: #1A0A06;
+    out property <color> muted: #B9B4AA;
+    out property <color> dim: #8E8A82;
+    out property <color> faint: #5B5852;
+    out property <color> surface: #17171C;
+    out property <color> surface-2: #2B2B33;
+    out property <color> line: #23232B;
+    out property <color> field: #141419;
+    out property <color> good: #7BD88F;
+    out property <color> cta-bg: rgba(244, 242, 238, 0.14);
+}
+
+// Which TV's steps are on screen: 0 the first screen (Samsung or LG?), 1 Samsung, 2 LG.
+export global Picker {
+    in-out property <int> brand;
+}
+
+export struct Tv {
+    name: string,
+    model: string,
+    ip: string,
+    status: string,
+    ready: bool,
+}
+
+// A button: coral when primary, white with a coral ring when it has keyboard focus.
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 56px;
+    min-width: 140px;
+    border-radius: 10px;
+    background: !root.enabled ? C.surface : fs.has-focus ? C.text : root.primary ? (ta.has-hover ? #FF6E54 : C.coral) : (ta.has-hover ? rgba(244, 242, 238, 0.22) : C.cta-bg);
+    if fs.has-focus: Rectangle {
+        x: -6px;
+        y: -6px;
+        width: root.width + 12px;
+        height: root.height + 12px;
+        border-radius: 14px;
+        border-width: 3px;
+        border-color: C.coral;
+    }
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        Text {
+            text: root.label;
+            font-size: 18px;
+            font-weight: root.primary ? 800 : 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            color: !root.enabled ? C.faint : fs.has-focus ? C.ground : root.primary ? C.on-coral : C.text;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.enabled { fs.focus(); root.clicked(); }
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        // The TouchArea underneath takes clicks (and gives focus); without this the
+        // first click only focused the button and a second click was needed.
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// The five steps along the top: done ones in coral, the current one white.
+export component Steps inherits HorizontalLayout {
+    in property <int> current; // 1..5
+    in property <[string]> labels;
+    spacing: 8px;
+    for label[i] in root.labels: HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            y: 0;
+            border-radius: 13px;
+            background: i + 1 < root.current ? C.coral : i + 1 == root.current ? C.text : C.surface-2;
+            Text {
+                text: i + 1 < root.current ? "✓" : i + 1;
+                font-size: 13px;
+                font-weight: 800;
+                color: i + 1 <= root.current ? C.ground : C.dim;
+            }
+        }
+        Text {
+            text: label;
+            font-size: 14px;
+            font-weight: i + 1 == root.current ? 800 : 600;
+            color: i + 1 == root.current ? C.text : i + 1 < root.current ? C.muted : C.faint;
+            vertical-alignment: center;
+        }
+        if i < 4: Rectangle {
+            width: 24px;
+            height: 2px;
+            y: 12px;
+            background: i + 1 < root.current ? C.coral : C.surface-2;
+        }
+    }
+}
+
+export component Kicker inherits Text {
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: C.coral-text;
+}
+
+export component Headline inherits Text {
+    font-size: 38px;
+    font-weight: 800;
+    color: C.text;
+    wrap: word-wrap;
+}
+
+export component Body inherits Text {
+    font-size: 18px;
+    color: C.muted;
+    wrap: word-wrap;
+}
+
+// A numbered instruction line.
+export component Point inherits HorizontalLayout {
+    in property <string> n;
+    in property <string> text;
+    spacing: 14px;
+    Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: C.surface-2;
+        Text { text: root.n; font-size: 15px; font-weight: 800; color: C.text; }
+    }
+    Text {
+        text: root.text;
+        font-size: 18px;
+        color: C.text;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+// Three dots that pulse while something is running.
+export component Working inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    width: 46px;
+    padding-top: 9px;
+    for i in [0, 1, 2]: Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: C.coral;
+        opacity: 0.25 + 0.75 * abs(sin(((animation-tick() / 1ms) / 1200 + i / 3) * 360deg));
+    }
+}
+
+export component Bar inherits Rectangle {
+    in property <float> value; // 0..1
+    height: 10px;
+    border-radius: 5px;
+    background: C.surface-2;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: 5px;
+        background: C.coral;
+        animate width { duration: 250ms; }
+    }
+}

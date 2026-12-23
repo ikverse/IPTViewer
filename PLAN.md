@@ -43,7 +43,7 @@ Decided by you:
 | Android phone | Kotlin + Jetpack Compose, themed to the Cinema design; shared Rust core built in | Media3 / ExoPlayer |
 | Google TV | Same Android project, TV screens in Compose for TV, themed to the Cinema design | Media3 / ExoPlayer |
 | Samsung TV 2020+ (Tizen 5.5+) | Plain TypeScript web app (no framework) + shared Rust core as WebAssembly, packaged as .wgt, developer-mode install | Samsung AVPlay |
-| LG TV 2020+ (webOS 5+), added 2026-12-23 | The Samsung TV app's screens, joined app and brain, with LG's own TV parts (`lg/`), packaged as .ipk, developer-mode install with its own installer. `docs/lg-tv.md` | The page's video element, played by the TV's hardware |
+| LG TV 2020+ (webOS 5+), added 2026-12-23 | The Samsung TV app's screens, joined app and brain, with LG's own TV parts (`lg/`), packaged as .ipk, developer-mode install with the same installer as Samsung (it asks which TV first). `docs/lg-tv.md` | The page's video element, played by the TV's hardware |
 
 Phone and Google TV are one Android project and one APK: shared data, search and
 player code, with a phone UI and a TV UI on top (the TV launcher opens the TV UI).
@@ -85,8 +85,8 @@ IPTViewer/
                        (core-wasm/), AVPlay adapter, config.xml
   lg/                  the LG TV app: LG's TV parts (platform/), its start, appinfo.json and
                        its build; everything else is samsung/'s
-  installer/           the TV installers for Windows: core/ (Samsung and LG), pc/ (Samsung),
-                       lg/ (LG)
+  installer/           the TV installer for Windows, Samsung and LG: core/ (the work), pc/ (the
+                       program: it asks which TV first)
 ```
 
 ## Android look (same as the PC app)

@@ -1,0 +1,430 @@
+// The LG TV steps: Developer Mode, find the TV, passphrase, install, done.
+
+import { Bar, Body, Button, C, Headline, Kicker, Picker, Point, Tv, Working } from "parts.slint";
+
+// What src/lg.rs shows and hears.
+export global Lg {
+    // 0 welcome, 1 developer mode, 2 find the TV, 3 passphrase, 4 installing, 5 done, 6 problem,
+    // 7 a TV this PC already has the key of
+    in property <int> screen;
+    // find the TV
+    in property <[Tv]> tvs;
+    in property <bool> searching;
+    in property <float> search-progress;
+    in-out property <string> typed-ip;
+    in property <bool> connecting;
+    // passphrase
+    in-out property <string> passphrase;
+    in property <bool> passphrase-busy;
+    in property <bool> passphrase-wrong;
+    in property <bool> key-renewed; // the saved key stopped working: the TV made a new one
+    // installing
+    in property <string> tv-name;
+    in property <float> progress;
+    in property <string> progress-text;
+    // developer-mode time (done, and a TV that is set up)
+    in property <string> session-line;
+    in property <bool> extending;
+    // problem
+    in property <string> problem-title;
+    in property <string> problem-text;
+    in property <string> problem-detail;
+    in property <bool> problem-can-remove;
+    in property <string> problem-back-label: "Back";
+
+    callback begin();
+    callback open-lg-site();
+    callback devmode-done();
+    callback search();
+    callback pick(string);
+    callback connect-typed();
+    callback use-passphrase();
+    callback install();
+    callback extend();
+    callback open-app();
+    callback another-tv();
+    callback retry();
+    callback back();
+    callback remove-old();
+}
+
+export component LgScreens inherits VerticalLayout {
+    // ---------- 0: welcome ----------
+    if Lg.screen == 0: VerticalLayout {
+        spacing: 18px;
+        alignment: center;
+        Kicker { text: "IPTVIEWER FOR LG TV"; }
+        Headline { text: "Put IPTViewer on your LG TV"; font-size: 46px; }
+        Body {
+            text: "This takes about ten minutes the first time. You need the TV's remote, this PC on the same Wi-Fi as the TV, and a free LG developer account.";
+            width: 640px;
+        }
+        Rectangle { height: 8px; }
+        VerticalLayout {
+            spacing: 12px;
+            Point { n: "1"; text: "Turn on Developer Mode on the TV"; }
+            Point { n: "2"; text: "Pick your TV from the list"; }
+            Point { n: "3"; text: "Type the passphrase the TV shows (first time only)"; }
+            Point { n: "4"; text: "Wait for the install to finish"; }
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Start"; primary: true; clicked => { Lg.begin(); } }
+            // not while a TV is being connected: its install would go on unseen
+            Button { label: "Back"; enabled: !Lg.connecting; clicked => { Picker.brand = 0; } }
+        }
+        Rectangle { }
+    }
+
+    // ---------- 1: developer mode ----------
+    if Lg.screen == 1: HorizontalLayout {
+        spacing: 48px;
+        VerticalLayout {
+            spacing: 16px;
+            alignment: start;
+            Kicker { text: "STEP 1 · ON THE TV"; }
+            Headline { text: "Turn on Developer Mode"; }
+            Rectangle { height: 4px; }
+            Point { n: "1"; text: "On the TV, open the LG Content Store (Apps), search for Developer Mode and install that app."; }
+            Point { n: "2"; text: "Open Developer Mode and sign in with your LG developer account."; }
+            Point { n: "3"; text: "Switch Dev Mode Status on. The TV restarts."; }
+            Point { n: "4"; text: "Open Developer Mode again and switch Key Server on. Leave the app open."; }
+            Body {
+                text: "The next steps need the Passphrase that app shows. Already done this, and Developer Mode is still on? Just go on.";
+                font-size: 15px;
+                color: C.dim;
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 16px;
+                Button { label: "Done, Key Server is on"; primary: true; clicked => { Lg.devmode-done(); } }
+                Button { label: "Back"; clicked => { Lg.back(); } }
+            }
+        }
+        Rectangle {
+            width: 340px;
+            height: 300px;
+            y: 70px;
+            border-radius: 18px;
+            background: C.surface;
+            border-width: 1px;
+            border-color: C.line;
+            VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                alignment: center;
+                Text { text: "No LG developer account yet?"; font-size: 15px; font-weight: 600; color: C.muted; horizontal-alignment: center; }
+                Text {
+                    text: "It is free";
+                    font-size: 34px;
+                    font-weight: 800;
+                    color: C.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Make one at webostv.developer.lge.com. You type it on the TV only: the installer never sees it.";
+                    font-size: 14px;
+                    color: C.dim;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    alignment: center;
+                    Button { label: "Open LG's site"; clicked => { Lg.open-lg-site(); } }
+                }
+            }
+        }
+    }
+
+    // ---------- 2: find the TV ----------
+    if Lg.screen == 2: VerticalLayout {
+        spacing: 14px;
+        Kicker { text: "STEP 2"; }
+        Headline { text: "Pick your TV"; }
+        HorizontalLayout {
+            height: 28px;
+            spacing: 14px;
+            if Lg.searching: Working { }
+            Text {
+                text: Lg.searching ? "Looking on your Wi-Fi… " + round(Lg.search-progress * 100) + "%" : Lg.tvs.length == 0 ? "No LG TV found. Is it on and on the same Wi-Fi?" : "Found " + Lg.tvs.length + (Lg.tvs.length == 1 ? " TV" : " TVs") + ". Click yours.";
+                font-size: 16px;
+                color: C.muted;
+                vertical-alignment: center;
+            }
+        }
+        Flickable {
+            min-height: 180px;
+            VerticalLayout {
+                spacing: 10px;
+                alignment: start;
+                for tv in Lg.tvs: Rectangle {
+                    height: 78px;
+                    border-radius: 12px;
+                    background: tvta.has-hover || tvfs.has-focus ? C.surface-2 : C.surface;
+                    border-width: tvfs.has-focus ? 3px : 0px;
+                    border-color: C.coral;
+                    HorizontalLayout {
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 18px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: tv.name; font-size: 19px; font-weight: 800; color: C.text; }
+                            Text { text: tv.model == "" ? tv.ip : tv.model + "  ·  " + tv.ip; font-size: 14px; color: C.dim; }
+                        }
+                        Rectangle { }
+                        Text {
+                            text: tv.status;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: tv.ready ? C.good : C.coral-text;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                            width: 340px;
+                        }
+                    }
+                    tvta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { if !Lg.connecting { tvfs.focus(); Lg.pick(tv.ip); } }
+                    }
+                    tvfs := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if e.text == Key.Return || e.text == " " { Lg.pick(tv.ip); return accept; }
+                            reject
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 56px;
+            Text { text: "Or type the TV's address:"; font-size: 16px; color: C.muted; vertical-alignment: center; }
+            Rectangle {
+                width: 220px;
+                border-radius: 10px;
+                background: C.field;
+                border-width: ip.has-focus ? 2px : 1px;
+                border-color: ip.has-focus ? C.coral : C.line;
+                ip := TextInput {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text <=> Lg.typed-ip;
+                    font-size: 18px;
+                    color: C.text;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accepted => { Lg.connect-typed(); }
+                }
+                if Lg.typed-ip == "": Text {
+                    x: 16px;
+                    text: "192.168.1.50";
+                    font-size: 18px;
+                    color: C.faint;
+                }
+            }
+            Button { label: "Connect"; enabled: !Lg.connecting && Lg.typed-ip != ""; clicked => { Lg.connect-typed(); } }
+            Rectangle { }
+            Button { label: "Search again"; enabled: !Lg.searching && !Lg.connecting; clicked => { Lg.search(); } }
+            Button { label: "Back"; clicked => { Lg.back(); } }
+        }
+        if Lg.connecting: HorizontalLayout {
+            spacing: 12px;
+            height: 24px;
+            Working { }
+            Text { text: "Connecting to the TV…"; font-size: 15px; color: C.muted; vertical-alignment: center; }
+        }
+    }
+
+    // ---------- 3: the passphrase ----------
+    if Lg.screen == 3: VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        Kicker { text: "STEP 3 · ON THE TV"; }
+        Headline { text: Lg.key-renewed ? "Type the new passphrase from the TV" : "Type the passphrase from the TV"; }
+        Body {
+            width: 700px;
+            text: Lg.key-renewed
+                ? "Developer Mode was set up again on " + Lg.tv-name + ", so the key this PC kept no longer fits. The Developer Mode app on the TV shows a new 6-character Passphrase. Type it here exactly as shown."
+                : "The Developer Mode app on " + Lg.tv-name + " shows a 6-character Passphrase. Type it here exactly as shown: capital letters matter.";
+        }
+        Body {
+            width: 700px;
+            font-size: 15px;
+            color: C.dim;
+            text: "The installer uses it once, to unlock the key the TV hands out. That key is kept on this PC, so updates need no passphrase.";
+        }
+        Rectangle { height: 4px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            height: 72px;
+            Rectangle {
+                width: 300px;
+                border-radius: 12px;
+                background: C.field;
+                border-width: pass.has-focus ? 2px : 1px;
+                border-color: Lg.passphrase-wrong ? C.coral-text : pass.has-focus ? C.coral : C.line;
+                pass := TextInput {
+                    x: 24px;
+                    width: parent.width - 48px;
+                    text <=> Lg.passphrase;
+                    font-size: 34px;
+                    font-weight: 800;
+                    letter-spacing: 8px;
+                    color: C.text;
+                    vertical-alignment: center;
+                    single-line: true;
+                    enabled: !Lg.passphrase-busy;
+                    accepted => { Lg.use-passphrase(); }
+                }
+                if Lg.passphrase == "": Text {
+                    x: 24px;
+                    text: "A1B2C3";
+                    font-size: 34px;
+                    font-weight: 800;
+                    letter-spacing: 8px;
+                    color: C.faint;
+                }
+            }
+        }
+        if Lg.passphrase-wrong: Body {
+            width: 700px;
+            font-size: 16px;
+            color: C.coral-text;
+            text: "That passphrase did not unlock the TV's key. Check it on the TV and type it again.";
+        }
+        Rectangle { height: 4px; }
+        if !Lg.passphrase-busy: HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Continue"; primary: true; enabled: Lg.passphrase != ""; clicked => { Lg.use-passphrase(); } }
+            Button { label: "Back"; clicked => { Lg.back(); } }
+        }
+        if Lg.passphrase-busy: HorizontalLayout {
+            spacing: 14px;
+            height: 28px;
+            Working { }
+            Text { text: "Getting the TV's key…"; font-size: 17px; color: C.text; vertical-alignment: center; }
+        }
+    }
+
+    // ---------- 4: installing ----------
+    if Lg.screen == 4: VerticalLayout {
+        spacing: 20px;
+        alignment: center;
+        Kicker { text: "STEP 4"; }
+        Headline { text: "Installing on " + Lg.tv-name; }
+        Bar { value: Lg.progress; width: 640px; }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 28px;
+            Working { }
+            Text { text: Lg.progress-text; font-size: 17px; color: C.muted; vertical-alignment: center; }
+        }
+        Body { text: "Keep the TV on until this finishes."; font-size: 15px; color: C.dim; }
+        Rectangle { }
+    }
+
+    // ---------- 5: done ----------
+    if Lg.screen == 5: VerticalLayout {
+        spacing: 18px;
+        alignment: center;
+        Kicker { text: "DONE"; }
+        Headline { text: "IPTViewer is on " + Lg.tv-name; font-size: 46px; }
+        Body {
+            width: 700px;
+            text: "Find it among the TV's apps. Sign in there with your IPTV provider's details. To update it later, run this installer again: no passphrase needed.";
+        }
+        Body {
+            width: 700px;
+            font-size: 15px;
+            color: C.dim;
+            text: "LG's developer mode runs out: after about 50 hours unless it is extended (up to about 1000 hours). When it runs out the TV may remove IPTViewer, so extend it before then, or install again.";
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 24px;
+            if Lg.extending: Working { }
+            Text {
+                text: Lg.extending ? "Asking LG for more time…" : Lg.session-line;
+                font-size: 15px;
+                font-weight: 600;
+                color: C.muted;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Open it on the TV"; primary: true; clicked => { Lg.open-app(); } }
+            Button { label: "Extend developer mode"; enabled: !Lg.extending; clicked => { Lg.extend(); } }
+            Button { label: "Install on another TV"; clicked => { Lg.another-tv(); } }
+        }
+        Rectangle { }
+    }
+
+    // ---------- 6: a problem ----------
+    if Lg.screen == 6: VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        Kicker { text: "SOMETHING STOPPED"; }
+        Headline { text: Lg.problem-title; }
+        Body { text: Lg.problem-text; width: 720px; color: C.text; }
+        if Lg.problem-detail != "": Body { text: "Details: " + Lg.problem-detail; width: 720px; font-size: 13px; color: C.faint; }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Try again"; primary: true; clicked => { Lg.retry(); } }
+            if Lg.problem-can-remove: Button { label: "Remove the old IPTViewer and install"; clicked => { Lg.remove-old(); } }
+            Button { label: Lg.problem-back-label; clicked => { Lg.back(); } }
+        }
+        Rectangle { }
+    }
+
+    // ---------- 7: a TV this PC already has the key of ----------
+    if Lg.screen == 7: VerticalLayout {
+        spacing: 18px;
+        alignment: center;
+        Kicker { text: "READY"; }
+        Headline { text: Lg.tv-name + " is set up for this PC"; font-size: 46px; }
+        Body {
+            width: 700px;
+            text: "No passphrase needed. Install IPTViewer on it, or update the one that is there.";
+        }
+        Body {
+            width: 700px;
+            font-size: 15px;
+            color: C.dim;
+            text: "LG's developer mode runs out: after about 50 hours unless it is extended (up to about 1000 hours). When it runs out the TV may remove IPTViewer, so extend it before then, or install again.";
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            height: 24px;
+            if Lg.extending: Working { }
+            Text {
+                text: Lg.extending ? "Asking LG for more time…" : Lg.session-line;
+                font-size: 15px;
+                font-weight: 600;
+                color: C.muted;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 16px;
+            Button { label: "Install IPTViewer"; primary: true; clicked => { Lg.install(); } }
+            Button { label: "Extend developer mode"; enabled: !Lg.extending; clicked => { Lg.extend(); } }
+            Button { label: "Pick another TV"; clicked => { Lg.another-tv(); } }
+        }
+        Rectangle { }
+    }
+}

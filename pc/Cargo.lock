@@ -2533,17 +2533,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "iptviewer-installer-lg"
-version = "0.1.0"
-dependencies = [
- "iptviewer-installer-core",
- "png 0.17.16",
- "slint",
- "slint-build",
- "winresource",
-]
-
-[[package]]
 name = "iptviewer-player"
 version = "0.1.0"
 dependencies = [
