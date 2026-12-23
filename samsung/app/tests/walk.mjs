@@ -18,7 +18,8 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const DIST = join(SAMSUNG, "dist");
+// WALK_DIST=<folder>: another build of the same app (the LG TV app: ../lg/dist)
+const DIST = process.env.WALK_DIST ? resolve(process.env.WALK_DIST) : join(SAMSUNG, "dist");
 const FIXTURES = resolve(SAMSUNG, "..", "core", "tests", "fixtures");
 const ICON = resolve(SAMSUNG, "..", "brand", "icon.png");
 // each run has its own folder (an Edge left open by a stopped run cannot block the next one)

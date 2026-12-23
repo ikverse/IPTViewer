@@ -58,6 +58,8 @@ export type SyncEnd = 'ok' | 'expired' | 'failed';
 
 export interface SettingsData {
   account: string; synced: string; autoskip: string; audio: string; subs: string; version: string; /** Small, Medium or Large */ textSize: string; /** On or Off */ matches: string;
+  /** false: this TV gives apps no USB stick (LG), so Export and Import settings are left out */
+  usbFiles?: boolean;
   /** the IPTViewer account's email (null: signed out of sync) and its line ("Last synced today at 20:58") */
   syncEmail: string | null; syncLine: string;
 }

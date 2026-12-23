@@ -157,10 +157,25 @@ export function start(scope: Scope): void {
     warmLater();
   };
 
+  // A second way to the .wasm, tried only when the first fails: some TVs (LG) refuse `fetch`
+  // for a file inside the app but allow an old-style request for it.
+  const byRequest = (why: unknown): Promise<unknown> => {
+    if (typeof XMLHttpRequest !== "function") return Promise.reject(why);
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("GET", wasmUrl);
+      x.responseType = "arraybuffer";
+      // a file inside the app answers with status 0
+      x.onload = () => (x.response && (x.status === 200 || x.status === 0) ? resolve(x.response as ArrayBuffer) : reject(why));
+      x.onerror = () => reject(why);
+      x.send();
+    }).then((bytes) => init({ module_or_path: bytes }));
+  };
+
   let loading: Promise<void> | null = null;
   const load = (): Promise<void> =>
     loading ||
-    (loading = init({ module_or_path: wasmUrl }).then(
+    (loading = init({ module_or_path: wasmUrl }).catch(byRequest).then(
       () => {
         core = new Core();
         for (const w of waiting.splice(0)) run(w.id, w.method, w.args);

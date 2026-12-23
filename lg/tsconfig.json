@@ -1,0 +1,13 @@
+{
+  // Type checking only; esbuild does the building (build/build.mjs).
+  // The Samsung app's settings, with the libraries limited to what the oldest LG TVs have:
+  // Chromium 68 (webOS 5, 2020 TVs), one version older than Samsung's Chromium 69. It lacks
+  // Array flat and flatMap, so ES2019.Array is left out and using them fails here, in the
+  // Samsung app's files too (they are checked through the LG app's imports).
+  "extends": "../samsung/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2018", "ES2019.String", "DOM", "DOM.Iterable"]
+  },
+  "include": ["app", "platform"],
+  "exclude": ["dist"]
+}

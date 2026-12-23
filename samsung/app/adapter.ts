@@ -59,6 +59,8 @@ export interface AdapterParts {
   backup: Backup;
   diagnostics: Diagnostics;
   cloud: Cloud;
+  /** false on a TV that gives apps no USB stick (LG): Settings leaves Export and Import out */
+  usbFiles?: boolean;
 }
 
 export function screenBrain(x: AdapterParts): Brain {
@@ -310,6 +312,7 @@ export function screenBrain(x: AdapterParts): Brain {
       const synced = sum && sum.lastSynced ? await core.syncedLabel(sum.lastSynced, nowSecs(), tzOffset()) : "Never";
       return {
         account: account.accountLine(), synced, autoskip: value("autoskip"), audio: value("audio"), subs: value("subs"), version: x.version, textSize: value("textsize") || "Medium", matches: value("matches") || "On",
+        usbFiles: x.usbFiles !== false,
         syncEmail: x.cloud.email, syncLine: x.cloud.email ? await x.cloud.line() : "",
       };
     },

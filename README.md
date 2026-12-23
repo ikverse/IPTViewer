@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A fast, good-looking IPTV player for the whole family: on the PC, the phone, Google TV and Samsung TVs.</b>
+  <b>A fast, good-looking IPTV player for the whole family: on the PC, the phone, Google TV, Samsung TVs and LG TVs.</b>
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ them.
 ## Download
 
 Every version is on the [Releases page](https://github.com/ikverse/IPTViewer/releases). Each app has its own version and its own
-releases: `pc-v…` for the PC, `android-v…` for Android, `tv-v…` for the Samsung TV (the
+releases: `pc-v…` for the PC, `android-v…` for Android, `tv-v…` for the Samsung TV, `lg-v…` for the LG TV (the
 releases before them are tagged by date). The PC and Android apps update themselves.
 
 | Device | File | How to install |
@@ -41,6 +41,7 @@ releases before them are tagged by date). The PC and Android apps update themsel
 | Android phone, tablet, foldable, Google TV (Android 7+) | `IPTViewer-Android.apk` | [Install on Android](docs/install-on-android.md) |
 | Samsung TV (2020 and newer) | `IPTViewerInstaller.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on a Samsung TV](docs/install-on-samsung-tv.md) |
 | Samsung TV, by hand | `IPTViewer-SamsungTV-unsigned.wgt` | The TV app package itself, for Tizen Studio users |
+| LG TV (2020 and newer) | `IPTViewerInstaller-LG.exe` | Run it on a Windows PC on the same Wi-Fi: [Install on an LG TV](docs/install-on-lg-tv.md). Not yet tried on an LG TV |
 
 The apps are installed directly. They are not in any app store.
 
@@ -118,11 +119,12 @@ More pictures are in each app's page below.
 |---|---|---|
 | **PC** (Windows) | Rust, Slint, libmpv | [pc/README.md](pc/README.md) |
 | **Samsung TV** (Tizen, 2020+) | TypeScript, the Rust core as WebAssembly, AVPlay | [samsung/README.md](samsung/README.md) |
+| **LG TV** (webOS, 2020+) | The Samsung TV app with LG's own TV parts; the TV's video element as the player | [lg/README.md](lg/README.md) |
 | **Android** (phone, tablet, foldable, Google TV) | Kotlin, Jetpack Compose, Media3, the Rust core over JNI | [android/README.md](android/README.md) |
 
 ## How it is built
 
-All three apps share one **Rust core** ([`core/`](core)) that holds everything that is not
+All the apps share one **Rust core** ([`core/`](core)) that holds everything that is not
 a screen: reading the provider's lists, building the catalogue, the tags and filters, the
 search, the home rows, watch history, the match schedule and sync. Each app draws its own
 screens natively and plays video with the device's best player:

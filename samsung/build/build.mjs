@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkNoPrivateData, listFiles } from "./private-data.mjs";
 
 const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = resolve(SAMSUNG, "..");
@@ -114,59 +115,8 @@ if (existsSync(appHtml)) {
 copyFileSync(join(SAMSUNG, "config.xml"), join(DIST, "config.xml"));
 copyFileSync(join(PROJECT, "brand", "icon.png"), join(DIST, "icon.png"));
 
-checkNoPrivateData();
+checkNoPrivateData(DIST, PROJECT, SAMSUNG);
 
 const files = listFiles(DIST);
 const bytes = files.reduce((sum, f) => sum + statSync(f).size, 0);
 console.log(`Built dist/: ${files.length} file(s), ${(bytes / 1024).toFixed(0)} KB.`);
-
-function listFiles(dir) {
-  const out = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...listFiles(p));
-    else out.push(p);
-  }
-  return out;
-}
-
-function checkNoPrivateData() {
-  const privateFiles = [];
-  const sample = join(PROJECT, "sample");
-  if (existsSync(sample)) privateFiles.push(...listFiles(sample));
-  for (const f of ["mockup/src/data.js", "mockup/index.html", "mockup/phone.html"]) {
-    if (existsSync(join(PROJECT, f))) privateFiles.push(join(PROJECT, f));
-  }
-
-  const hash = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
-  const privateHashes = new Set(privateFiles.map(hash));
-
-  // Web addresses' hosts found in the mockup's data (for example the provider's poster server).
-  const hosts = new Set();
-  const data = join(PROJECT, "mockup", "src", "data.js");
-  if (existsSync(data)) {
-    for (const m of readFileSync(data, "utf8").matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) {
-      const h = m[1].toLowerCase();
-      if (h.includes(".") && !h.endsWith("tvmaze.com") && !h.endsWith("wikipedia.org") && !h.endsWith("wikimedia.org")) hosts.add(h);
-    }
-  }
-
-  const found = [];
-  for (const f of listFiles(DIST)) {
-    if (privateHashes.has(hash(f))) {
-      found.push(`${relative(SAMSUNG, f)} is a copy of a private file`);
-      continue;
-    }
-    if (/\.(png|jpg|wasm|woff2?|ttf)$/i.test(f)) continue;
-    const text = readFileSync(f, "utf8").toLowerCase();
-    let n = 0;
-    for (const h of hosts) if (text.includes(h)) n++;
-    if (n) found.push(`${relative(SAMSUNG, f)} contains ${n} web address(es) from the mockup's private data`);
-  }
-  if (found.length) {
-    console.error("Build FAILED: private data in dist/ (sample/ or the mockup's data):");
-    for (const line of found) console.error("  " + line);
-    rmSync(DIST, { recursive: true, force: true });
-    process.exit(1);
-  }
-}

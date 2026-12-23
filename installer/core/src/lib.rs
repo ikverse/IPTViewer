@@ -11,8 +11,12 @@
 //!
 //! Samsung's certificate service is the one Tizen Studio itself uses. Samsung does not document
 //! it, so if Samsung changes it this part needs updating.
+//!
+//! LG TVs (webOS) work differently and have their own module, [`lg`]: the TV's Developer Mode
+//! app hands out an SSH key, and the app file is installed over SSH. No certificate, no signing.
 
 pub mod cert;
+pub mod lg;
 pub mod sdb;
 pub mod sign;
 pub mod signin;

@@ -1,11 +1,13 @@
 # IPTViewer
 
 A personal/family IPTV player (Xtream Codes login; Live TV, Movies, Series) for PC,
-Android phone, Google TV and Samsung TVs from 2020 on. Installed directly, no app stores.
+Android phone, Google TV, Samsung TVs from 2020 on and LG TVs from 2020 on. Installed
+directly, no app stores.
 
 **Read `PLAN.md` first.** The PC version (Rust + Slint + libmpv) was built first and is
 final. The Samsung TV version is next (`docs/samsung-tv.md`), then Android / Google TV
-(`docs/android-google-tv.md`). `docs/features.md` lists what each app has.
+(`docs/android-google-tv.md`). The LG TV version (2026-12-23) is the Samsung TV app with
+LG's own TV parts, in `lg/` (`docs/lg-tv.md`). `docs/features.md` lists what each app has.
 
 ## Rules for this project
 
@@ -17,6 +19,10 @@ final. The Samsung TV version is next (`docs/samsung-tv.md`), then Android / Goo
   changed Home, removed the guide and added tile buttons and player buttons and panels
   during the PC build and left the mockup as it is. `docs/features.md` marks these "Not in
   the mockup"; the PC's screen pictures are in `pc/crates/ui/compare/app`.
+- **The LG TV app is the Samsung TV app.** Its screens, joined app and brain are the files
+  in `samsung/`; `lg/` holds only LG's TV parts, start, package and checks. A change to a
+  Samsung screen is a change to LG too: it must pass the LG check (`npm run check` in `lg/`,
+  Chromium 68, one version older than Samsung's).
 - **Never take, type or handle the IPTV password.** Any command that needs the login is
   given to the user to run. The app's own login screen is where the user types it.
 - **Private data stays private.** `sample/` holds the user's real provider lists, and the

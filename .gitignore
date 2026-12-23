@@ -21,6 +21,7 @@ local.properties
 target/
 pc/dist/
 samsung/dist/
+lg/dist/
 samsung/.pc-preview/
 samsung/core-wasm/pkg/
 samsung/ui/dev/tests/shots/

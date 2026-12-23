@@ -10,6 +10,8 @@ members = [
     # the Samsung TV installer (installer/): its shared core and the Windows app
     "../installer/core",
     "../installer/pc",
+    # the LG TV installer's Windows app (it shares installer/core)
+    "../installer/lg",
 ]
 
 # Keep the debug build small. Full debug info made every test/example program carry a

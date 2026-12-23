@@ -1,0 +1,14 @@
+{
+  "name": "iptviewer-lg",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IPTViewer for LG TVs (webOS). The Samsung app's screens and brain with LG's TV parts, built into dist/, packaged as an .ipk. Uses the tools installed in ../samsung (npm install there).",
+  "type": "module",
+  "scripts": {
+    "build": "node build/check-lg.mjs && node build/build.mjs",
+    "check": "node build/check-lg.mjs",
+    "lg-check": "node build/lg-check.mjs",
+    "typecheck": "node ../samsung/node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "package": "npm run build && node build/package.mjs"
+  }
+}

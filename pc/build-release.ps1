@@ -5,6 +5,7 @@
 .DESCRIPTION
   Run from anywhere:  .\pc\build-release.ps1            (or .\build-release.ps1 in pc\)
   Also the installer: .\build-release.ps1 -Installer
+  And the LG one:     .\build-release.ps1 -InstallerLG
 
   1. Checks libmpv-2.dll is there, so a release never comes out without the player.
   2. Checks IPTViewer is not running (Windows will not let the build replace a running exe).
@@ -15,10 +16,13 @@
 
   -Installer also builds the Samsung TV installer into pc\dist\IPTViewerInstaller.exe
   (build the TV app first: npm run package -- --unsigned, in samsung\).
+  -InstallerLG also builds the LG TV installer into pc\dist\IPTViewerInstaller-LG.exe
+  (its build makes the LG TV app itself: npm run package, in lg\).
   -MpvDll packs a libmpv-2.dll from another place.
 #>
 param(
     [switch]$Installer,
+    [switch]$InstallerLG,
     [string]$MpvDll = ""
 )
 
@@ -48,6 +52,7 @@ Write-Host ("libmpv-2.dll: {0:N1} MB" -f ($dllSize / 1MB))
 # 2. the app must be closed
 $running = @(Get-Process -Name "iptviewer" -ErrorAction SilentlyContinue)
 if ($Installer) { $running += @(Get-Process -Name "IPTViewerInstaller" -ErrorAction SilentlyContinue) }
+if ($InstallerLG) { $running += @(Get-Process -Name "IPTViewerInstaller-LG" -ErrorAction SilentlyContinue) }
 if ($running.Count -gt 0) {
     Stop-Build "IPTViewer is running. Close it and run this again."
 }
@@ -62,6 +67,11 @@ try {
         Write-Host "Building IPTViewerInstaller.exe (release)..."
         & cargo build --release -p iptviewer-installer
         if ($LASTEXITCODE -ne 0) { Stop-Build "cargo build of the installer failed." }
+    }
+    if ($InstallerLG) {
+        Write-Host "Building IPTViewerInstaller-LG.exe (release)..."
+        & cargo build --release -p iptviewer-installer-lg
+        if ($LASTEXITCODE -ne 0) { Stop-Build "cargo build of the LG installer failed." }
     }
 } finally {
     Pop-Location
@@ -83,4 +93,9 @@ if ($Installer) {
     $inst = Join-Path $pc "target\release\IPTViewerInstaller.exe"
     Copy-Item -LiteralPath $inst -Destination (Join-Path $dist "IPTViewerInstaller.exe") -Force
     Write-Host ("      pc\dist\IPTViewerInstaller.exe  {0:N1} MB" -f ((Get-Item -LiteralPath $inst).Length / 1MB)) -ForegroundColor Green
+}
+if ($InstallerLG) {
+    $instLG = Join-Path $pc "target\release\IPTViewerInstaller-LG.exe"
+    Copy-Item -LiteralPath $instLG -Destination (Join-Path $dist "IPTViewerInstaller-LG.exe") -Force
+    Write-Host ("      pc\dist\IPTViewerInstaller-LG.exe  {0:N1} MB" -f ((Get-Item -LiteralPath $instLG).Length / 1MB)) -ForegroundColor Green
 }

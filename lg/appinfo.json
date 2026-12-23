@@ -1,0 +1,14 @@
+{
+  "id": "com.iptviewer.tv",
+  "version": "1.0.0",
+  "vendor": "IPTViewer",
+  "type": "web",
+  "main": "index.html",
+  "title": "IPTViewer",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#0B0B0F",
+  "iconColor": "#0B0B0F",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

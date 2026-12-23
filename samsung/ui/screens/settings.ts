@@ -147,11 +147,16 @@ export function settingsScreen(): Screen {
     } else if (cat === 'library') {
       row('clear', 'Clear watch history', confirm === 'history' ? 'Press again to clear' : '', () => clear('history'));
       row('clear', 'Clear skip marks', confirm === 'marks' ? 'Press again to clear' : '', () => clear('marks'));
-      row('export', 'Export settings', 'To a USB stick', exportFile);
-      if (importLines) {
+      if (s.usbFiles === false) {
+        // an LG TV: apps get no USB stick there (2026-12-23)
+      } else if (importLines) {
+        row('export', 'Export settings', 'To a USB stick', exportFile);
         row('import', 'Import settings', 'Press again to import', importFile);
         importLines.forEach(l => info(l, '').classList.add('line'));
-      } else row('import', 'Import settings', 'From a USB stick', previewImport);
+      } else {
+        row('export', 'Export settings', 'To a USB stick', exportFile);
+        row('import', 'Import settings', 'From a USB stick', previewImport);
+      }
     } else {
       info('Version', s.version);
       info('Series posters from TVmaze.com (CC BY-SA)', '');
