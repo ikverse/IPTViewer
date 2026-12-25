@@ -37,9 +37,11 @@ export component Button inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
     in property <bool> enabled: true;
+    in property <bool> compact; // less room around the label, for a narrow window
     callback clicked;
     height: 56px;
-    min-width: 140px;
+    // never narrower than the label
+    min-width: max(root.compact ? 100px : 140px, row.min-width);
     border-radius: 10px;
     background: !root.enabled ? C.surface : fs.has-focus ? C.text : root.primary ? (ta.has-hover ? #FF6E54 : C.coral) : (ta.has-hover ? rgba(244, 242, 238, 0.22) : C.cta-bg);
     if fs.has-focus: Rectangle {
@@ -51,9 +53,9 @@ export component Button inherits Rectangle {
         border-width: 3px;
         border-color: C.coral;
     }
-    HorizontalLayout {
-        padding-left: 28px;
-        padding-right: 28px;
+    row := HorizontalLayout {
+        padding-left: root.compact ? 18px : 28px;
+        padding-right: root.compact ? 18px : 28px;
         Text {
             text: root.label;
             font-size: 18px;
@@ -88,13 +90,14 @@ export component Button inherits Rectangle {
 export component Steps inherits HorizontalLayout {
     in property <int> current; // 1..5
     in property <[string]> labels;
-    spacing: 8px;
+    in property <bool> narrow; // no lines between the steps, so all five fit
+    spacing: root.narrow ? 12px : 8px;
     for label[i] in root.labels: HorizontalLayout {
-        spacing: 8px;
+        spacing: root.narrow ? 6px : 8px;
         Rectangle {
             width: 26px;
             height: 26px;
-            y: 0;
+            y: (root.height - self.height) / 2;
             border-radius: 13px;
             background: i + 1 < root.current ? C.coral : i + 1 == root.current ? C.text : C.surface-2;
             Text {
@@ -106,15 +109,15 @@ export component Steps inherits HorizontalLayout {
         }
         Text {
             text: label;
-            font-size: 14px;
+            font-size: root.narrow ? 13px : 14px;
             font-weight: i + 1 == root.current ? 800 : 600;
             color: i + 1 == root.current ? C.text : i + 1 < root.current ? C.muted : C.faint;
             vertical-alignment: center;
         }
-        if i < 4: Rectangle {
+        if i < 4 && !root.narrow: Rectangle {
             width: 24px;
             height: 2px;
-            y: 12px;
+            y: (root.height - self.height) / 2;
             background: i + 1 < root.current ? C.coral : C.surface-2;
         }
     }
@@ -158,6 +161,34 @@ export component Point inherits HorizontalLayout {
         color: C.text;
         wrap: word-wrap;
         vertical-alignment: center;
+    }
+}
+
+// The text of a screen: as tall as what is in it, and it scrolls when the window is too short,
+// so the buttons under it always stay in view.
+export component Scroll inherits Rectangle {
+    in property <length> spacing;
+    preferred-height: inner.preferred-height;
+    min-height: min(90px, inner.preferred-height);
+    horizontal-stretch: 1;
+    view := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: root.width;
+        content-height: inner.preferred-height;
+        inner := VerticalLayout {
+            spacing: root.spacing;
+            alignment: start;
+            @children
+        }
+    }
+    if view.content-height > view.height + 1px: Rectangle {
+        x: root.width + 10px;
+        y: -view.content-y / view.content-height * root.height;
+        width: 4px;
+        height: root.height * (view.height / view.content-height);
+        border-radius: 2px;
+        background: C.faint;
     }
 }
 

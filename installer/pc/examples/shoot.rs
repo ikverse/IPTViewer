@@ -1,5 +1,6 @@
 //! Pictures of every installer screen, drawn in memory (no window on screen), with made-up TVs.
-//!     cargo run -p iptviewer-installer --example shoot -- <output folder>
+//!     cargo run -p iptviewer-installer --example shoot -- <output folder> [small]
+//! `small` draws them at the smallest window size (min-width and min-height in installer.slint).
 //! Samsung's (and the first screen) go to <output folder>/installer, LG's to /installer-lg: the
 //! folders in docs/images.
 
@@ -28,25 +29,27 @@ impl Platform for Headless {
     }
 }
 
-const W: u32 = 1040;
-const H: u32 = 720;
+// the window's normal size, and the smallest it can be
+const NORMAL: (u32, u32) = (1040, 720);
+const SMALL: (u32, u32) = (860, 640);
 
 fn save(window: &MinimalSoftwareWindow, clock: &Cell<Duration>, path: &Path) {
+    let PhysicalSize { width: w, height: h, .. } = window.size();
     clock.set(clock.get() + Duration::from_millis(400));
     slint::platform::update_timers_and_animations();
-    let mut buf = vec![PremultipliedRgbaColor::default(); (W * H) as usize];
+    let mut buf = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
     for _ in 0..3 {
         window.request_redraw();
         window.draw_if_needed(|r| {
-            r.render(&mut buf, W as usize);
+            r.render(&mut buf, w as usize);
         });
     }
-    let mut bytes = Vec::with_capacity((W * H * 3) as usize);
+    let mut bytes = Vec::with_capacity((w * h * 3) as usize);
     for p in &buf {
         bytes.extend_from_slice(&[p.red, p.green, p.blue]);
     }
     let f = std::fs::File::create(path).unwrap();
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), W, H);
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
     e.write_header().unwrap().write_image_data(&bytes).unwrap();
@@ -55,6 +58,7 @@ fn save(window: &MinimalSoftwareWindow, clock: &Cell<Duration>, path: &Path) {
 
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).expect("give an output folder"));
+    let (width, height) = if std::env::args().nth(2).as_deref() == Some("small") { SMALL } else { NORMAL };
     for folder in ["installer", "installer-lg"] {
         std::fs::create_dir_all(out.join(folder)).unwrap();
     }
@@ -63,7 +67,7 @@ fn main() {
     slint::platform::set_platform(Box::new(Headless { window: window.clone(), clock: clock.clone() })).unwrap();
     let app = AppWindow::new().unwrap();
     app.show().unwrap();
-    window.set_size(PhysicalSize::new(W, H));
+    window.set_size(PhysicalSize::new(width, height));
     app.set_version(format!("IPTViewer Installer {}", env!("CARGO_PKG_VERSION")).into());
     save(&window, &clock, &out.join("installer/choose.png"));
     // the keyboard's focus on the first choice, then the second

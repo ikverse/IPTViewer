@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "iptviewer-installer"
-version = "0.1.0"
+version = "1.2.1"
 dependencies = [
  "iptviewer-installer-core",
  "png 0.17.16",

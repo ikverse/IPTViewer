@@ -1,6 +1,6 @@
 {
   "name": "iptviewer-samsung",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "IPTViewer for Samsung TVs (2020 and newer, Tizen 5.5+). Built into dist/, packaged as a .wgt.",
   "type": "module",

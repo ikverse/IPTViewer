@@ -2,7 +2,7 @@
 <!-- IPTViewer for Samsung TVs, 2020 and newer (Tizen 5.5+). Full screen, no browser bars.
      Installed through the TV's developer mode; no store. -->
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://iptviewer.local/tv" version="1.2.0" viewmodes="maximized">
+        id="http://iptviewer.local/tv" version="1.2.1" viewmodes="maximized">
   <tizen:application id="IPTViewer1.IPTViewer" package="IPTViewer1" required_version="5.5"/>
   <tizen:profile name="tv-samsung"/>
   <name>IPTViewer</name>

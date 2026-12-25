@@ -86,37 +86,46 @@ export component AppWindow inherits Window {
     default-font-family: "Manrope";
 
     in property <string> version;
+    // too narrow for the full-size layout
+    property <bool> narrow: self.width < 1036px;
 
     VerticalLayout {
+        // placed by hand: the window must not size itself from what `narrow` changes
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
         padding-left: 56px;
         padding-right: 56px;
         padding-top: 32px;
-        padding-bottom: 36px;
+        padding-bottom: root.narrow ? 24px : 36px;
         spacing: 0;
 
         // header: wordmark, and the steps from step 1 on
         HorizontalLayout {
             height: 44px;
-            spacing: 24px;
+            spacing: root.narrow ? 12px : 24px;
             Image {
                 source: @image-url("../../../brand/logo.png");
                 height: 34px;
                 image-fit: contain;
                 horizontal-alignment: left;
-                width: 150px;
+                width: root.narrow ? 126px : 150px;
             }
             Rectangle { }
             if Picker.brand == 1 && Samsung.screen >= 1 && Samsung.screen <= 5: Steps {
                 labels: ["Developer mode", "Find the TV", "Samsung sign-in", "Install", "Done"];
                 current: Samsung.screen;
+                narrow: root.narrow;
             }
             if Picker.brand == 2 && Lg.screen >= 1 && Lg.screen <= 5: Steps {
                 labels: ["Developer Mode", "Find the TV", "Passphrase", "Install", "Done"];
                 current: Lg.screen;
+                narrow: root.narrow;
             }
         }
 
-        Rectangle { height: 36px; }
+        Rectangle { height: root.narrow ? 24px : 36px; }
 
         // ---------- which TV? ----------
         if Picker.brand == 0: VerticalLayout {
@@ -146,9 +155,10 @@ export component AppWindow inherits Window {
             Rectangle { }
         }
 
-        if Picker.brand == 1: SamsungScreens { }
-        if Picker.brand == 2: LgScreens { }
+        if Picker.brand == 1: SamsungScreens { narrow: root.narrow; }
+        if Picker.brand == 2: LgScreens { narrow: root.narrow; }
 
+        Rectangle { height: 10px; }
         if root.version != "": Text {
             text: root.version;
             font-size: 12px;
