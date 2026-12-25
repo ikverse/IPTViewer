@@ -1,6 +1,6 @@
 {
   "id": "com.iptviewer.tv",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "vendor": "IPTViewer",
   "type": "web",
   "main": "index.html",

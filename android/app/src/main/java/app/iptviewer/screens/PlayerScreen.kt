@@ -465,7 +465,7 @@ private fun ErrorBox(app: AppState, model: PlayerModel, title: String) {
     Box(Modifier.fillMaxSize().background(Color(0xD90B0B0F)).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 560.dp).padding(24.dp)) {
             T(title, Type.AuthTitle, maxLines = 2)
-            T("${p?.title ?: ""} · the provider did not answer.", Type.Paragraph, Modifier.padding(top = 8.dp), maxLines = 3)
+            T(if (model.why.isEmpty()) "${p?.title ?: ""} · the provider did not answer." else p?.title ?: "", Type.Paragraph, Modifier.padding(top = 8.dp), maxLines = 3)
             // the player's own reason (not in the mockup)
             if (model.why.isNotEmpty()) T(model.why, Type.Sub, Modifier.padding(top = 4.dp), maxLines = 3)
             FlowRow(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

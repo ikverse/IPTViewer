@@ -1,6 +1,6 @@
 {
   "name": "iptviewer-lg",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "private": true,
   "description": "IPTViewer for LG TVs (webOS). The Samsung app's screens and brain with LG's TV parts, built into dist/, packaged as an .ipk. Uses the tools installed in ../samsung (npm install there).",
   "type": "module",

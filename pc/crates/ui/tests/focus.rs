@@ -388,6 +388,7 @@ fn player(t: &T) {
     t.app.with(|c| c.stream_error());
     t.stage.settle();
     assert_eq!(t.focus(), "player/pl:retry");
+    assert!(t.vm().get_player().error_meta.ends_with("the provider did not answer."));
     assert!(t.vm().get_error_buttons().iter().any(|b| b.label == "Try another version"));
     t.press(Key::RightArrow);
     assert_eq!(t.focus(), "player/pl:otherversion");

@@ -153,7 +153,7 @@ fn main() {
     r.shot("22-player-channels");
     r.key(Key::Escape, 2);
     r.act(&format!("play:{st}"));
-    app.with(|c| c.stream_error());
+    app.with(|c| c.stream_error_because("The stream could not be opened. (HTTP error 403)"));
     r.shot("23-player-error");
     r.key(Key::Escape, 1);
     r.act("go:home");

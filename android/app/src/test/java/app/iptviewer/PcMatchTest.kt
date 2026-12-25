@@ -5,6 +5,7 @@ import app.iptviewer.nav.Route
 import app.iptviewer.playback.EndRule
 import app.iptviewer.playback.PlayerModel
 import app.iptviewer.playback.PlayerWords
+import app.iptviewer.player.FakePlayer
 import app.iptviewer.services.FakeServices
 import app.iptviewer.services.PlayKind
 import app.iptviewer.services.PlayRequest
@@ -117,6 +118,24 @@ class PcMatchTest {
         advanceTimeBy(500)
         runCurrent()
         assertEquals("st0", last.info?.titleId)
+    }
+
+    @Test
+    fun `a stream that fails says the player's own reason, at opening and later`() = runTest {
+        // a player that knows no address: every open fails
+        val deaf = object : HashMap<String, Double?>() {
+            override fun put(key: String, value: Double?): Double? = null
+        }
+        val (_, model) = player(FakeServices(player = FakePlayer(deaf)), PlayRequest(PlayKind.MOVIE, "m3"))
+        assertEquals("This stream isn’t playing", model.error)
+        assertEquals("This stream could not be opened.", model.why)
+        // one that starts, then breaks
+        val s = FakeServices()
+        val (_, second) = player(s, PlayRequest(PlayKind.MOVIE, "m3"))
+        assertNull(second.error)
+        s.player.fail("The connection was lost.")
+        assertEquals("This stream isn’t playing", second.error)
+        assertEquals("The connection was lost.", second.why)
     }
 
     @Test

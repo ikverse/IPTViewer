@@ -97,6 +97,28 @@ async function run(): Promise<void> {
   check("stop() ends with reason stopped", !!stopped && stopped.type === "ended" && stopped.reason.kind === "stopped", JSON.stringify(events.map((e) => e.type)));
   await sleep(500);
   check("no error follows a stop", events.filter((e) => e.type === "ended").length === 1);
+
+  // ---- player: a link that redirects to another server (the look-up's answer is made up)
+  const realFetch = window.fetch;
+  const source = () => (document.getElementById("iptviewer-video") as HTMLVideoElement).getAttribute("src");
+  const sources: (string | null)[] = [];
+  const watch = new MutationObserver(() => { if (source() && sources[sources.length - 1] !== source()) sources.push(source()); });
+  watch.observe(document.getElementById("iptviewer-video")!, { attributes: true });
+  const link = "/no-such-stream/tester/made-up-pass-123/3.ts";
+  for (const to of ["/no-such-final/token-abc/3.m3u8", ""]) {
+    let asked = 0;
+    events.length = 0;
+    sources.length = 0;
+    window.fetch = (() => { asked++; return Promise.resolve({ ok: true, status: 200, redirected: !!to, url: to || link }); }) as unknown as typeof fetch;
+    await Promise.race([tv.player.open(link, { live: true }), sleep(8000)]);
+    await sleep(50);
+    const ends = events.filter((e) => e.type === "ended");
+    const words = ends[0] && ends[0].type === "ended" && ends[0].reason.kind === "error" ? ends[0].reason.message : "";
+    check(to ? "a stream that fails is tried once more where its link leads" : "without a redirect it is not tried again", asked === 1 && sources.join() === (to ? [link, to].join() : link), JSON.stringify(sources));
+    check("it ends once, saying what the link did, without the address", ends.length === 1 && words.indexOf(to ? "link redirected" : "no redirect") > 0 && !/tester|made-up|token-abc/.test(words), words);
+  }
+  watch.disconnect();
+  window.fetch = realFetch;
 }
 
 run()

@@ -175,3 +175,12 @@ pub fn preferred(list: &[Track], kind: iptviewer_player::TrackKind, setting: &st
     };
     list.iter().find(|t| t.kind == kind && lang_of(t) == Some(want)).map(|t| t.id)
 }
+
+/// A stream failure for the screen: the player's own words, and the provider's HTTP answer when it
+/// gave one. The rest of the detail (it can hold the address) stays in the log, masked.
+pub fn reason(text: &str) -> String {
+    let words = text.split(" (").next().unwrap_or("").trim().trim_end_matches('.');
+    let words = if words.is_empty() || words.contains(['/', '{']) { "The stream could not be opened" } else { words };
+    let code: String = text.split("HTTP error ").nth(1).unwrap_or("").chars().take_while(char::is_ascii_digit).take(3).collect();
+    if code.len() == 3 { format!("{words}. (HTTP error {code})") } else { format!("{words}.") }
+}

@@ -335,6 +335,11 @@ fn channels_versions_tracks_and_errors() {
     ib.send(Msg::Player(PlayerEvent::Ended(EndReason::Error(format!("The stream could not be opened ({first})")))));
     t.idle(30);
     assert!(t.vm().get_player().error);
+    let shown = t.vm().get_player();
+    assert_eq!(shown.error_why, "The stream could not be opened.");
+    assert!(!shown.error_meta.contains("did not answer"), "{}", shown.error_meta);
+    assert_clean(&visible_texts(&t));
+    assert_eq!(iptviewer_app::playback::reason("The stream could not be opened (http://h/live/u/p/1.ts: HTTP error 403 Forbidden)"), "The stream could not be opened. (HTTP error 403)");
     // Try another version: the SD copy
     t.act("pl:otherversion");
     assert!(t.video.loads().last().unwrap().0.ends_with("/12.ts"));

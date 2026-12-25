@@ -1838,7 +1838,7 @@ impl App {
         if let Err(e) = r {
             log::line(&format!("play {arg}: {}", log::mask(&e)));
             awake::set(false);
-            self.screens.with(|c| c.stream_error());
+            self.screens.with(|c| c.stream_error_because(&playback::reason(&e)));
         } else {
             awake::set(true);
         }
@@ -1997,7 +1997,7 @@ impl App {
                 awake::set(false);
                 if live {
                     log::line("live stream ended");
-                    self.screens.with(|c| c.stream_error());
+                    self.screens.with(|c| c.stream_error_because("The channel stopped sending."));
                 } else {
                     self.screens.with(|c| c.player_ended());
                 }
@@ -2006,7 +2006,7 @@ impl App {
                 log::line(&format!("stream error: {}", log::mask(&t)));
                 if self.playing.is_some() {
                     awake::set(false);
-                    self.screens.with(|c| c.stream_error());
+                    self.screens.with(|c| c.stream_error_because(&playback::reason(&t)));
                 }
             }
             PlayerEvent::Ended(EndReason::Stopped) | PlayerEvent::Buffering(_) => {}

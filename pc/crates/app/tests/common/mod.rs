@@ -573,7 +573,7 @@ impl T {
 pub fn visible_texts(t: &T) -> Vec<String> {
     let vm = t.vm();
     let p = vm.get_player();
-    let mut v = vec![vm.get_login_error().to_string(), vm.get_toast().to_string(), vm.get_expired_meta().to_string(), p.error_meta.to_string(), p.title.to_string(), p.kicker.to_string()];
+    let mut v = vec![vm.get_login_error().to_string(), vm.get_toast().to_string(), vm.get_expired_meta().to_string(), p.error_meta.to_string(), p.error_why.to_string(), p.title.to_string(), p.kicker.to_string()];
     v.extend(iptviewer_app::log::captured());
     if let Ok(s) = std::fs::read_to_string(t.paths.log()) {
         v.push(s);

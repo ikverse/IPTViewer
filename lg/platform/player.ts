@@ -8,6 +8,7 @@
 // several audio tracks, and subtitles carried inside a stream.
 
 import type { EndReason, OpenOptions, Player, PlayerEvent, Track, Unsubscribe } from "../../samsung/contract/platform";
+import { finalAddress } from "../../samsung/platform/common/address";
 import { hideSecrets } from "../../samsung/platform/common/errors";
 import { Listeners } from "../../samsung/platform/common/listeners";
 import { labelTracks, type RawTrack } from "../../samsung/platform/common/tracks";
@@ -54,6 +55,9 @@ export function createLgPlayer(): Player {
   /** The stream is loading: nothing has played yet since `load()`. */
   let starting = false;
   let startAt = 0;
+  /** This stream's link was looked up already: what was found, for the error's words. */
+  let looked = false;
+  let note = "";
   /** Let go of while the app is hidden. */
   let suspended = false;
   let video: HTMLVideoElement | null = null;
@@ -207,7 +211,9 @@ export function createLgPlayer(): Player {
     });
     v.addEventListener("error", () => {
       if (!open || suspended || !v.getAttribute("src")) return;
-      end({ kind: "error", message: hideSecrets(errorText(v.error ? v.error.code : undefined)) });
+      const words = hideSecrets(errorText(v.error ? v.error.code : undefined));
+      if (starting && !looked) return lookUp(words);
+      end({ kind: "error", message: words + (note ? ` (${note})` : "") });
     });
 
     const audio = audioList(v);
@@ -228,13 +234,25 @@ export function createLgPlayer(): Player {
     }
   }
 
-  function load(from: number): void {
+  /** The stream would not start: the address its link redirects to is tried once. */
+  function lookUp(words: string): void {
+    const gen = generation;
+    looked = true;
+    finalAddress(url, live).then((f) => {
+      if (gen !== generation || !open || suspended) return;
+      note = f.note;
+      if (f.address !== url) load(startAt, f.address);
+      else end({ kind: "error", message: `${words} (${note})` });
+    });
+  }
+
+  function load(from: number, address = url): void {
     const gen = generation;
     const v = getVideo();
     starting = true;
     startAt = from;
     emit({ type: "buffering", buffering: true, percent: 0 });
-    v.src = url;
+    v.src = address;
     let playing: Promise<void> | undefined;
     if (!safely(() => (playing = v.play()))) {
       end({ kind: "error", message: "The TV cannot play this stream's format." });
@@ -258,6 +276,8 @@ export function createLgPlayer(): Player {
       unload();
     } else if (!document.hidden && suspended) {
       suspended = false;
+      looked = false;
+      note = "";
       load(live ? 0 : position);
     }
   });
@@ -271,6 +291,8 @@ export function createLgPlayer(): Player {
       suspended = false;
       live = !!options.live;
       url = address;
+      looked = false;
+      note = "";
       position = live ? 0 : options.startSeconds || 0;
       length = undefined;
       subtitleId = null;

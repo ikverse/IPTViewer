@@ -441,6 +441,7 @@ export component PlayerScreen inherits Rectangle {
         Text { text: "This stream isn’t playing"; font-size: 52px * T.ts; font-weight: 800; height: 62px * T.ts; vertical-alignment: center; color: T.text; }
         Rectangle { height: 10px; }
         Text { text: Vm.player.error-meta; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.meta; }
+        if Vm.player.error-why != "": Text { text: Vm.player.error-why; font-size: 18px * T.ts; wrap: word-wrap; color: T.dim; }
         Rectangle { height: 30px; }
         // `.actions` margin-top 12 collapses into the meta's 30
         HorizontalLayout {

@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "iptviewer"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "flate2",
  "image",
@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "iptviewer-installer"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "iptviewer-installer-core",
  "png 0.17.16",

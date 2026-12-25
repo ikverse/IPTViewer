@@ -88,6 +88,11 @@ const SETTINGS_CATS: [(&str, &str); 8] = [
     ("about", "About"),
 ];
 
+/// The line under "This stream isn’t playing": the provider is blamed only when no reason is known.
+fn error_meta(title: &str, why: &str) -> String {
+    if why.is_empty() { format!("{title} · the provider did not answer.") } else { title.to_string() }
+}
+
 /// 17208 -> "17,208"
 fn thousands(n: usize) -> String {
     let d = n.to_string();
@@ -287,6 +292,8 @@ pub struct Player {
     pub mark_start: Option<i64>,
     pub offer: String,
     pub error: bool,
+    /// why the stream failed, in the player's plain words ("" when not known)
+    pub error_why: String,
     return_to: Option<String>,
     /// the choices in the Audio and subtitles panel (the app sets the real tracks)
     pub audio_opts: Vec<String>,
@@ -3317,6 +3324,7 @@ impl Controller {
             mark_start: None,
             offer: String::new(),
             error: false,
+            error_why: String::new(),
             return_to: Some(act_of(&self.focused).to_string()),
             audio_opts: vec!["Arabic".into(), "English".into()],
             subs_opts: vec!["Off".into(), "Arabic".into(), "English".into()],
@@ -4020,7 +4028,7 @@ impl Controller {
             // there is no guide: the channel's name is the title, with no programme bar
             v.kicker = ss(format!("{} · {} · {}", st.num, st.cat, p.quality.clone().unwrap_or(st.variants[0].clone())));
             v.title = ss(&st.name);
-            v.error_meta = ss(format!("{} · the provider did not answer.", st.name));
+            v.error_meta = ss(error_meta(&st.name, &p.error_why));
         } else {
             let it = self.find(&p.id).unwrap();
             v.color = col(it.color);
@@ -4032,8 +4040,9 @@ impl Controller {
             v.pct = if p.len > 0 { p.pos as f32 / p.len as f32 * 100.0 } else { 0.0 };
             v.len = p.len as f32;
             v.seek_fid = SEEK_FID.into();
-            v.error_meta = ss(format!("{} · the provider did not answer.", it.title));
+            v.error_meta = ss(error_meta(&it.title, &p.error_why));
         }
+        v.error_why = ss(&p.error_why);
         v.mute_fid = MUTE_FID.into();
         v.vol_fid = VOL_FID.into();
         v.vol = p.vol as f32;
@@ -4248,8 +4257,14 @@ impl Controller {
 
     /// Show the stream error state (the app calls this when a stream will not play).
     pub fn stream_error(&mut self) {
+        self.stream_error_because("");
+    }
+
+    /// The same, with the reason in plain words. It must never hold the address or the login.
+    pub fn stream_error_because(&mut self, why: &str) {
         if let Some(p) = &mut self.p {
             p.error = true;
+            p.error_why = why.to_string();
             p.ui = true;
             self.render_player();
             self.focus_default();

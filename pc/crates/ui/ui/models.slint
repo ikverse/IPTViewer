@@ -239,6 +239,7 @@ export struct PlayerVM {
     skip-next-icon: bool,
     panel: int,             // 0 none, 1 list of options
     error-meta: string,
+    error-why: string,      // the player's own reason (not in the mockup)
     len: float,             // seconds; the time bar's length (movies and episodes)
     seek-fid: string,       // the time bar's focus id ("" for live channels)
     // the mute button and volume bar beside Settings (PC addition, 2026-12-18)

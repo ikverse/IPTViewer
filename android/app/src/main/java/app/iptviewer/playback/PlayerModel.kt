@@ -23,6 +23,7 @@ import app.iptviewer.services.PlayRequest
 import app.iptviewer.player.EndReason
 import app.iptviewer.player.MediaButton
 import app.iptviewer.player.PlayerEvent
+import app.iptviewer.player.PlayerException
 import app.iptviewer.player.Track
 import app.iptviewer.player.TrackKind
 import app.iptviewer.player.Unsubscribe
@@ -159,14 +160,14 @@ class PlayerModel(private val app: AppState, private val scope: CoroutineScope) 
             len = 0.0
             val p = runCatching { app.services.play(request) }.getOrElse {
                 info = info ?: placeholder(request)
-                failed()
+                failed(reasonOf(it))
                 return@launch
             }
             info = p
             autoSkip = runCatching { brain.settings().firstOrNull { it.key == SettingKeys.AUTOSKIP }?.value == "On" }.getOrDefault(false)
             hasMarks = !p.live && runCatching { brain.marks(p.titleId) }.getOrNull()?.let { it.intro != null || it.outro != null } == true
             runCatching { player.open(p.url, p.start, p.live) }.onFailure {
-                failed()
+                failed(reasonOf(it))
                 return@launch
             }
             openedAt = System.currentTimeMillis()
@@ -288,7 +289,12 @@ class PlayerModel(private val app: AppState, private val scope: CoroutineScope) 
         }
     }
 
-    private fun failed(reason: String = "") {
+    /** The words of a failure that are meant for the viewer: the player's own, or "No internet".
+     *  Anything else could name the address, so it is left out. */
+    private fun reasonOf(e: Throwable): String =
+        if (e is PlayerException || e.javaClass == IllegalStateException::class.java) e.message.orEmpty() else ""
+
+    private fun failed(reason: String) {
         buffering = false
         why = reason
         error = "This stream isn’t playing"
