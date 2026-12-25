@@ -164,6 +164,7 @@ pub fn convert(cat: &Catalog, fav_channels: &HashSet<String>, day: i64) -> Conve
                     seasons: vec![], // filled when the series page asks the provider
                     added: t.added,
                     rating: t.rating,
+                    imdb: t.imdb,
                 }
             })
             .collect()

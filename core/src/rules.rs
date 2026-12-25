@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::labels::when;
+use crate::ratings::Rating;
 use crate::tags::{Facet, Tags, Title, QUALS};
 use crate::xtream::{Episode, SeriesInfo};
 
@@ -58,6 +59,8 @@ pub trait RuleItem: TagSource {
     fn added(&self) -> i64;
     /// The provider's rating out of 10.
     fn rating(&self) -> Option<f64>;
+    /// The IMDb rating, when it is known.
+    fn imdb(&self) -> Option<Rating>;
     fn has_poster(&self) -> bool;
 }
 
@@ -79,6 +82,9 @@ impl RuleItem for Title {
     }
     fn rating(&self) -> Option<f64> {
         self.rating
+    }
+    fn imdb(&self) -> Option<Rating> {
+        self.imdb
     }
     fn has_poster(&self) -> bool {
         !self.poster.trim().is_empty()
@@ -158,9 +164,13 @@ pub enum RowOrder {
     /// newest first by the added date; when the provider sends no dates at all, only the
     /// titles of its "Recently added" category, in list order
     Newest,
-    /// highest rating first; titles without a rating are left out
+    /// highest IMDb rating first (of titles with [`IMDB_VOTES_MIN`] votes), then the others by
+    /// the provider's rating; titles without either are left out
     TopRated,
 }
+
+/// The votes an IMDb rating needs to count in the Top rated row: a handful of votes says little.
+pub const IMDB_VOTES_MIN: u32 = 1_000;
 
 /// One poster row on Home: titles carrying every one of `filters`.
 #[derive(Clone, Debug, PartialEq)]
@@ -277,8 +287,12 @@ pub fn row_titles<'a, T: RuleItem>(r: &HomeRow, pool: &'a [T], hero: &str) -> Ve
             }
         }
         RowOrder::TopRated => {
-            list.retain(|t| t.rating().is_some());
-            list.sort_by(|a, b| b.rating().partial_cmp(&a.rating()).unwrap_or(std::cmp::Ordering::Equal));
+            let imdb = |t: &T| t.imdb().filter(|r| r.votes >= IMDB_VOTES_MIN).map(|r| (r.tenths, r.votes));
+            list.retain(|t| imdb(t).is_some() || t.rating().is_some());
+            list.sort_by(|a, b| match (imdb(b), imdb(a)) {
+                (None, None) => b.rating().partial_cmp(&a.rating()).unwrap_or(std::cmp::Ordering::Equal),
+                (y, x) => y.cmp(&x),
+            });
         }
     }
     list.truncate(HOME_ROW_MAX);
@@ -611,6 +625,7 @@ mod tests {
         title: String,
         added: i64,
         rating: Option<f64>,
+        imdb: Option<Rating>,
         poster: bool,
         tags: Tags,
     }
@@ -632,6 +647,9 @@ mod tests {
         fn rating(&self) -> Option<f64> {
             self.rating
         }
+        fn imdb(&self) -> Option<Rating> {
+            self.imdb
+        }
         fn has_poster(&self) -> bool {
             self.poster
         }
@@ -641,7 +659,7 @@ mod tests {
         for (f, v) in tags {
             tg.get_mut(*f).push(v.to_string());
         }
-        T { id: id.into(), title: format!("Title {id}"), added, rating: None, poster: true, tags: tg }
+        T { id: id.into(), title: format!("Title {id}"), added, rating: None, imdb: None, poster: true, tags: tg }
     }
     fn ids<'a>(v: &[&'a T]) -> Vec<&'a str> {
         v.iter().map(|x| x.id.as_str()).collect()
@@ -713,6 +731,11 @@ mod tests {
         rated[1].rating = Some(8.0);
         rated[2].rating = Some(9.0);
         assert_eq!(ids(&row_titles(&rows[5], &rated, "")), vec!["b", "a"]);
+        // IMDb's ratings come first; one from a few votes does not count
+        rated[0].imdb = Some(Rating { tenths: 71, votes: 5_000 });
+        rated[1].imdb = Some(Rating { tenths: 99, votes: 12 });
+        rated[3].imdb = Some(Rating { tenths: 71, votes: 90_000 });
+        assert_eq!(ids(&row_titles(&rows[5], &rated, "")), vec!["d", "a", "b"]);
         // out of season there is no Ramadan row
         assert!(home_rows(day(2026, 12, 22)).iter().all(|r| !r.title.starts_with("Ramadan")));
     }

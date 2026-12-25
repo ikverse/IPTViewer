@@ -176,6 +176,9 @@ export interface Tile {
   poster: string;
   /** in My list: the heart is filled */
   listed: boolean;
+  /** the IMDb badge: "8.8" and its votes "2.1M", "" when the title has no rating */
+  imdb: string;
+  votes: string;
 }
 
 /** A Continue watching tile (the PC's WideVM). */
@@ -193,6 +196,9 @@ export interface ContinueTile {
   /** 0–100 */
   pct: number;
   listed: boolean;
+  /** the IMDb badge, as on Tile */
+  imdb: string;
+  votes: string;
 }
 
 /** One banner movie on Home (the PC's HeroVM). */
@@ -436,6 +442,17 @@ export interface PosterLookup {
   steps: PosterStep[];
   /** the only address starts pictures may come from */
   pictureHosts: string[];
+}
+
+// ---------------------------------------------------------------------------------------
+// Missing details
+// ---------------------------------------------------------------------------------------
+
+/** One question to Wikidata about up to 100 titles: a POST with the form field `query`,
+ *  asking for JSON. It holds only the titles' names. */
+export interface DetailsQuestion {
+  url: string;
+  query: string;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -704,6 +721,24 @@ export interface Brain {
   posterLookup(id: Id): Promise<PosterLookup | null>;
   /** Read one service's answer: the picture address to fetch, or null to try the next step. */
   posterFromAnswer(id: Id, service: PosterStep["service"], text: string): Promise<string | null>;
+
+  // ----- Missing years, countries, languages and genres, and IMDb ratings -----
+
+  /** Give the brain what was looked up for the provider being opened (null: nothing yet),
+   *  before its catalogue: loading or building a catalogue fills it in. */
+  loadDetails(text: string | null): Promise<void>;
+  /** The next question about the open catalogue; null when every title was asked about. */
+  detailsNext(now: Seconds): Promise<DetailsQuestion | null>;
+  /** Its answer. False when it could not be read: ask again later. */
+  detailsFromAnswer(text: string, now: Seconds): Promise<boolean>;
+  /** What was looked up so far, to save (for `loadDetails`). */
+  detailsText(): Promise<string>;
+  /** The address of IMDb's ratings file when it is time to read it (once a week), else null. */
+  ratingsWanted(now: Seconds): Promise<string | null>;
+  /** The file's next piece (64 KB keeps the brain free for other calls). Rejects with "parse". */
+  readRatings(piece: Uint8Array): Promise<void>;
+  /** The whole file was read: how many ratings were found. Rejects with "parse" when it was cut short. */
+  endRatings(now: Seconds): Promise<number>;
 
   // ----- Live TV › Matches -----
 

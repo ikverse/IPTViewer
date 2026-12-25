@@ -681,3 +681,121 @@ fn serve_matches(s: TcpStream, rq: &Mutex<Vec<String>>, port: u16) {
     let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     let _ = s.write_all(&body);
 }
+
+// ------------------------------------------------------------------ the fake detail services
+
+/// Wikidata's answers about the made-up titles, and IMDb's ratings file, on 127.0.0.1.
+#[derive(Default)]
+pub struct DetailsState {
+    /// refuse this many questions first ("too many requests")
+    pub busy: u32,
+    /// every question received
+    pub asked: Vec<String>,
+    /// how often the ratings file was fetched
+    pub ratings: u32,
+}
+
+pub struct FakeDetails {
+    pub port: u16,
+    pub state: Arc<Mutex<DetailsState>>,
+}
+
+impl FakeDetails {
+    pub fn start() -> FakeDetails {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let state: Arc<Mutex<DetailsState>> = Arc::default();
+        let st = state.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let st = st.clone();
+                std::thread::spawn(move || serve_details(s, &st));
+            }
+        });
+        FakeDetails { port, state }
+    }
+    /// A lookup that asks this server, without the real one's waiting times.
+    pub fn details(&self) -> iptviewer_app::details::Details {
+        let b = format!("http://127.0.0.1:{}", self.port);
+        iptviewer_app::details::Details::new(Some(iptviewer_app::details::Places {
+            wikidata: format!("{b}/sparql"),
+            ratings: format!("{b}/ratings.tsv.gz"),
+            pause: Duration::from_millis(20),
+            retry: Duration::from_millis(400),
+        }))
+    }
+    pub fn asked(&self) -> usize {
+        self.state.lock().unwrap().asked.len()
+    }
+    pub fn ratings(&self) -> u32 {
+        self.state.lock().unwrap().ratings
+    }
+}
+
+/// One made-up title as Wikidata answers: (item and IMDb number, name, year, kind, country, language, genre).
+fn wikidata_lines(t: &(u32, &str, &str, &str, &str, &str, &str)) -> Vec<String> {
+    let (n, name, year, kind, country, lang, genre) = t;
+    let line = |f: &str, p: &str, v: &str| format!(r#"{{"f":{{"value":"http://www.wikidata.org/entity/{f}"}},"p":{{"value":"{p}"}},"vs":{{"value":"{v}"}}}}"#);
+    let me = format!("Q{n}");
+    let mut out = vec![line(&me, "name", name), line(&me, "imdb", &format!("tt{n:07}")), line(&me, "year", year)];
+    for (i, (p, label)) in [("kind", kind), ("country", country), ("lang", lang), ("genre", genre)].into_iter().enumerate() {
+        let q = format!("Q9{n}{i}");
+        out.push(line(&me, p, &q));
+        out.push(line(&q, "label", label));
+    }
+    out
+}
+
+fn serve_details(s: TcpStream, st: &Mutex<DetailsState>) {
+    use std::io::Read;
+    let mut r = BufReader::new(s.try_clone().unwrap());
+    let mut first = String::new();
+    if r.read_line(&mut first).is_err() {
+        return;
+    }
+    let mut length = 0;
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h).is_err() || h.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.eq_ignore_ascii_case("content-length") {
+                length = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let mut body = vec![0; length];
+    if r.read_exact(&mut body).is_err() {
+        return;
+    }
+    let mut g = st.lock().unwrap();
+    let (status, answer): (&str, Vec<u8>) = if first.starts_with("POST /sparql") {
+        g.asked.push(decode(&String::from_utf8_lossy(&body)));
+        if g.busy > 0 {
+            g.busy -= 1;
+            ("429 Too Many Requests", b"busy".to_vec())
+        } else {
+            let titles = [
+                (11, "Paper Lantern", "2026", "film", "Japan", "Japanese", "drama film"),
+                // two films of one name: the ratings tell which is meant
+                (12, "Silent Dunes", "1971", "film", "Italy", "Italian", "western"),
+                (13, "Silent Dunes", "1994", "film", "France", "French", "comedy film"),
+                (14, "Quiet Harbour", "2019", "television series", "Spain", "Spanish", "drama television series"),
+            ];
+            let lines: Vec<String> = titles.iter().flat_map(wikidata_lines).collect();
+            ("200 OK", format!(r#"{{"results":{{"bindings":[{}]}}}}"#, lines.join(",")).into_bytes())
+        }
+    } else if first.starts_with("GET /ratings.tsv.gz") {
+        g.ratings += 1;
+        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+        z.write_all(b"tconst\taverageRating\tnumVotes\ntt0000011\t7.5\t1200\ntt0000012\t6.1\t300\ntt0000013\t8.2\t50000\n").unwrap();
+        ("200 OK", z.finish().unwrap())
+    } else {
+        ("404 Not Found", vec![])
+    };
+    drop(g);
+    let mut w = s;
+    let _ = write!(w, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
+    let _ = w.write_all(&answer);
+}

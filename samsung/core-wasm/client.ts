@@ -129,6 +129,14 @@ export function brainOver(worker: WorkerLike): Brain & BrainTiming {
     posterLookup: (id) => call("posterLookup", id),
     posterFromAnswer: (id, service, text) => call("posterFromAnswer", id, service, text),
 
+    loadDetails: (text) => call("loadDetails", text),
+    detailsNext: (now) => call("detailsNext", now),
+    detailsFromAnswer: (text, now) => call("detailsFromAnswer", text, now),
+    detailsText: () => call("detailsText"),
+    ratingsWanted: (now) => call("ratingsWanted", now),
+    readRatings: (piece) => call("readRatings", piece),
+    endRatings: (now) => call("endRatings", now),
+
     loadMatches: (text) => call("loadMatches", text),
     matchesDue: (now, days, force) => call("matchesDue", now, days, force),
     matchesFromAnswer: (kind, text, now) => call("matchesFromAnswer", kind, text, now),

@@ -6,8 +6,15 @@ use iptviewer_core::tags::{caption, meta_line, tag_line};
 use iptviewer_core::{Channel, Facet, Title};
 use serde_json::{json, Value};
 
+/// The IMDb rating and its votes as a tile's badge writes them ("8.8", "2.1M"); empty when the
+/// title has none.
+pub fn imdb(t: &Title) -> (String, String) {
+    t.imdb.map(|r| (r.label(), r.votes_label())).unwrap_or_default()
+}
+
 /// A movie or series poster tile.
 pub fn tile(id: String, t: &Title, series: bool, listed: bool) -> Value {
+    let (rating, votes) = imdb(t);
     json!({
         "id": id,
         "kind": if series { "series" } else { "movie" },
@@ -16,6 +23,8 @@ pub fn tile(id: String, t: &Title, series: bool, listed: bool) -> Value {
         "colour": t.color,
         "poster": t.poster.trim(),
         "listed": listed,
+        "imdb": rating,
+        "votes": votes,
     })
 }
 

@@ -57,6 +57,16 @@ export function handle(core: Core, method: string, args: unknown[]): Reply {
     case "loadCatalogue":
       a = JSON.parse(core.load_catalogue(args[0] as Uint8Array));
       break;
+    case "loadDetails":
+      core.load_details(String(args[0] || ""));
+      a = {};
+      break;
+    case "detailsText":
+      a = { ok: core.details_text() };
+      break;
+    case "readRatings":
+      a = JSON.parse(core.read_ratings(args[0] as Uint8Array));
+      break;
     case "readAccount":
     case "providerLine":
       // the brain needs the time to tell whether the account has ended

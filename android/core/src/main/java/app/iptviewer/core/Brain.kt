@@ -3,6 +3,8 @@
 // JNI); FakeBrain answers with made-up data so screens can be built without a catalogue.
 package app.iptviewer.core
 
+import kotlinx.serialization.Serializable
+
 import java.util.TimeZone
 
 /**
@@ -16,6 +18,11 @@ fun localTzOffset(): TzOffset = TimeZone.getDefault().getOffset(System.currentTi
 
 /** Now, in Unix seconds. */
 fun nowSeconds(): Seconds = System.currentTimeMillis() / 1000L
+
+/** One question to Wikidata about up to 100 titles: a POST with the form field [query], asking
+ *  for JSON. It holds only the titles' names. */
+@Serializable
+data class DetailsQuestion(val url: String, val query: String)
 
 /**
  * The brain. The brain never touches the network or storage: the platform fetches what the
@@ -188,6 +195,30 @@ interface Brain {
 
     /** Read one service's answer: the picture address to fetch, or null to try the next step. */
     suspend fun posterFromAnswer(id: Id, service: String, text: String): String?
+
+    // ----- Missing years, countries, languages and genres, and IMDb ratings
+
+    /** Give the brain what was looked up for the provider being opened (null: nothing yet),
+     *  before its catalogue: loading or building a catalogue fills it in. */
+    suspend fun loadDetails(text: String?)
+
+    /** The next question about the open catalogue; null when every title was asked about. */
+    suspend fun detailsNext(now: Seconds): DetailsQuestion?
+
+    /** Its answer. False when it could not be read: ask again later. */
+    suspend fun detailsFromAnswer(text: String, now: Seconds): Boolean
+
+    /** What was looked up so far, to save (for [loadDetails]). */
+    suspend fun detailsText(): String
+
+    /** The address of IMDb's ratings file when it is time to read it (once a week), else null. */
+    suspend fun ratingsWanted(now: Seconds): String?
+
+    /** The file's next piece (64 KB keeps the brain free for other calls). Throws "parse". */
+    suspend fun readRatings(piece: ByteArray)
+
+    /** The whole file was read: how many ratings were found. Throws "parse" when it was cut short. */
+    suspend fun endRatings(now: Seconds): Int
 
     // ----- Live TV › Matches (docs/matches.md): beIN's schedule, Egypt time, team logos
 

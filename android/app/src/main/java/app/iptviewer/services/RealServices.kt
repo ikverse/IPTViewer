@@ -161,6 +161,7 @@ class RealServices(
         }
     })
     private val posters = Posters(inner, network, storage, scope, busy = { player.isOpen() }, gapMs = posterGapMs)
+    private val details = Details(inner, network, storage, busy = { player.isOpen() }, current = { current }, catalogue = { summary })
     private val matches = Matches(
         inner, network, scope, filesRoot,
         busy = { player.isOpen() },
@@ -184,6 +185,9 @@ class RealServices(
 
     /** For the tests: Live TV › Matches downloads what is due now ([force]: the schedule). */
     suspend fun matchesTick(force: Boolean): Boolean = matches.run(force)
+
+    /** For the tests: one question about missing details, or the ratings. */
+    suspend fun detailsTurn(): Details.Turn = details.turn()
 
     /** For the tests: the logo lookups and pictures asked for so far are done. */
     suspend fun matchesIdle() = matches.idle()
@@ -334,6 +338,7 @@ class RealServices(
         val l = runCatching { logins.load(id) }.getOrNull()
         loginLock.withLock { useLogin(l) }
         runCatching { inner.loadLibrary(storage.loadText(id, TextKey.LIBRARY)?.encodeToByteArray()) }
+        details.load(id) // before the catalogue, which it fills in
         val bytes = runCatching { storage.loadCatalogue(id) }.getOrNull()
         val sum = bytes?.let { runCatching { inner.loadCatalogue(it) }.getOrNull() }
         if (mine == openNo) summary = sum
@@ -587,6 +592,7 @@ class RealServices(
         if (!keepData) {
             runCatching { storage.removeProvider(id) }
             posters.forget(id)
+            details.forget(id)
         }
         saved.remove(id)
         publish()
@@ -773,6 +779,7 @@ class RealServices(
     private fun startDaily() {
         if (daily?.isActive == true) return
         daily = scope.launch {
+            launch { details.run() }
             delay(5_000)
             while (isActive) {
                 tick()

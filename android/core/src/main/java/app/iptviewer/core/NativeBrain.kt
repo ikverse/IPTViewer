@@ -31,4 +31,10 @@ internal object NativeBrain {
     /** Empty when there is no catalogue; null when the brain stopped. */
     @JvmStatic external fun saveCatalogue(handle: Long): ByteArray?
     @JvmStatic external fun loadCatalogue(handle: Long, bytes: ByteArray): ByteArray?
+
+    @JvmStatic external fun loadDetails(handle: Long, text: ByteArray)
+
+    /** Null when the brain stopped. */
+    @JvmStatic external fun detailsText(handle: Long): ByteArray?
+    @JvmStatic external fun readRatings(handle: Long, piece: ByteArray): ByteArray?
 }

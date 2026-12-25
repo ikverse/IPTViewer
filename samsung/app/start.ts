@@ -22,6 +22,7 @@ import { Account } from "./account";
 import { screenBrain } from "./adapter";
 import { Backup } from "./backup";
 import { Cloud } from "./cloud";
+import { Details } from "./details";
 import { Diagnostics } from "./diagnostics";
 import { Matches } from "./matches";
 import { Posters } from "./posters";
@@ -67,9 +68,11 @@ async function start(options: BootOptions): Promise<void> {
   core.onTiming((t) => diagnostics.timing(t));
   const matches = new Matches(core, tv, account);
   const cloud = new Cloud(core, tv, account);
+  // tests: a made-up server (in a PC browser the real services are never asked)
+  const details = new Details(core, tv, account, tv.kind === "pc" ? q.get("details") : null);
   const brain = screenBrain({
     core, account, network: tv.network, playingLength: () => player.length(), version: APP_VERSION,
-    posters: new Posters(core, tv, account), matches, backup: new Backup(core, tv, account), diagnostics, cloud,
+    posters: new Posters(core, tv, account), details, matches, backup: new Backup(core, tv, account), diagnostics, cloud,
     usbFiles: options.usbFiles,
   });
 
@@ -106,6 +109,7 @@ async function start(options: BootOptions): Promise<void> {
   account.startDaily();
   // after the first screen: the saved schedule, then the background downloads
   void matches.start();
+  if (tv.kind !== "pc" || q.get("details")) void details.start();
   (window as unknown as { __ready: boolean }).__ready = true;
 
   if (opening) {

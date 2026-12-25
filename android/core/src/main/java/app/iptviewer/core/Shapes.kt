@@ -153,6 +153,9 @@ data class Tile(
     /** the provider's poster address, "" when none (then ask [Brain.posterLookup]) */
     val poster: String,
     val listed: Boolean,
+    /** the IMDb badge: "8.8" and its votes "2.1M", "" when the title has no rating */
+    val imdb: String = "",
+    val votes: String = "",
 )
 
 /** A Continue watching tile. */
@@ -168,6 +171,9 @@ data class ContinueTile(
     /** 0–100 */
     val pct: Double,
     val listed: Boolean,
+    /** the IMDb badge, as on [Tile] */
+    val imdb: String = "",
+    val votes: String = "",
 )
 
 /** One banner movie on Home. */

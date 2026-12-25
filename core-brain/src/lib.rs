@@ -86,6 +86,23 @@ impl Brain {
         self.answer(r)
     }
 
+    /// `loadDetails`: the open provider's saved lookups as they are ("" when there are none).
+    /// Given before its catalogue, which they fill in.
+    pub fn load_details(&mut self, text: &str) {
+        self.st.load_details(text);
+    }
+
+    /// `detailsText`: the open provider's lookups, to save (a few megabytes).
+    pub fn details_text(&self) -> String {
+        self.st.details_text()
+    }
+
+    /// `readRatings`: the next piece of IMDb's file, asked for by `ratingsWanted`.
+    pub fn read_ratings(&mut self, piece: &[u8]) -> String {
+        let r = self.st.read_ratings(piece);
+        self.answer(r)
+    }
+
     fn answer(&mut self, r: Out) -> String {
         match r {
             Ok(v) => {
@@ -171,6 +188,11 @@ impl Brain {
             "posterLookup" => st.poster_lookup(text(a, 0)),
             "posterFromAnswer" => st.poster_from_answer(text(a, 0), text(a, 1), text(a, 2)),
             // settings (saved libraries are passed as their text)
+            "detailsNext" => st.details_next(whole(a, 0)),
+            "detailsFromAnswer" => st.details_from_answer(text(a, 0), whole(a, 1)),
+            "ratingsWanted" => st.ratings_wanted(whole(a, 0)),
+            "endRatings" => st.end_ratings(whole(a, 0)),
+
             "settings" => st.settings(),
             "cycleSetting" => st.cycle_setting(text(a, 0)),
             "exportSettings" => st.export_settings(text(a, 0), arg(a, 1)),

@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { makeBrain } from "./harness.mjs";
 
@@ -209,6 +210,50 @@ if (noPoster) {
 }
 const withPoster = movies.items.find((t) => t.poster);
 if (withPoster) eq(await brain.posterLookup(withPoster.id), null, "the provider's poster is used");
+
+// ---- missing details (made-up answers)
+{
+  const at = NOW + 60;
+  const q = await brain.detailsNext(at);
+  eq(q.url, "https://query.wikidata.org/sparql", "where to ask");
+  ok(q.query.includes("SELECT") && !q.query.includes(LOGIN.username) && !q.query.includes("line.example"), "only names are asked about");
+  eq(await brain.detailsFromAnswer("<html>busy</html>", at), false, "an unreadable answer");
+  const all = await brain.titles("movies", {}, 0, 500);
+  const japan = async (b) => (await b.filterValues("movies", "Country", {})).filter((v) => v.label === "Japan").map((v) => v.count);
+  const it = all.items.find((t) => /^[A-Za-z ]+$/.test(t.title));
+  const year = ((await brain.detail(it.id)).meta.match(/\b(19|20)\d\d\b/) || ["2001"])[0];
+  const line = (f, p, vs) => ({ f: { value: "http://www.wikidata.org/entity/" + f }, p: { value: p }, vs: { value: vs } });
+  const film = [line("Q7", "name", it.title), line("Q7", "imdb", "tt0000007"), line("Q7", "year", year), line("Q7", "kind", "Q1"), line("Q7", "country", "Q2"), line("Q1", "label", "film"), line("Q2", "label", "Japan")];
+  let asked = 0;
+  for (let n = await brain.detailsNext(at); n && asked < 20; n = await brain.detailsNext(at)) {
+    asked++;
+    eq(await brain.detailsFromAnswer(JSON.stringify({ results: { bindings: film } }), at), true, "answer read");
+  }
+  ok(asked >= 1 && asked < 20, "every title is asked about once");
+  eq(await japan(brain), [], "the open lists do not change");
+  ok((await brain.ratingsWanted(at)).startsWith("https://datasets.imdbws.com/"), "the ratings are due");
+  const file = gzipSync("tconst\taverageRating\tnumVotes\ntt0000007\t8.8\t2100000\n");
+  await brain.readRatings(new Uint8Array(file.subarray(0, 20)));
+  await fails(brain.endRatings(at), "parse", "a file cut short");
+  await fails(brain.readRatings(new Uint8Array(1)), "invalid", "no file being read");
+  await brain.ratingsWanted(at);
+  for (let i = 0; i < file.length; i += 20) await brain.readRatings(new Uint8Array(file.subarray(i, i + 20)));
+  eq(await brain.endRatings(at), 1, "one rating found");
+  eq(await brain.ratingsWanted(at + 86400), null, "not again within the week");
+  // the next start: the saved lookups, then the saved catalogue
+  const text = await brain.detailsText();
+  const lists = await brain.saveCatalogue();
+  const next = makeBrain().brain;
+  await next.loadDetails(text);
+  await next.loadCatalogue(lists);
+  eq(await japan(next), [1], "filled in at the next start");
+  const badge = async b => (await b.titles("movies", {}, 0, 500)).items.map(t => t.imdb + " " + t.votes).filter(x => x !== " ");
+  eq(await badge(brain), [], "no rating on the tiles of the open lists");
+  eq(await badge(next), ["8.8 2.1M"], "the tile's IMDb badge");
+  eq(await next.detailsNext(at + 86400), null, "nothing is asked twice");
+  await next.loadDetails(null);
+  ok(await next.detailsNext(at), "another provider starts from nothing");
+}
 
 // ---- settings
 const set = await brain.settings();

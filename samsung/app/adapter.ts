@@ -20,6 +20,7 @@ import type { Cloud } from "./cloud";
 import type { Diagnostics } from "./diagnostics";
 import type { Matches } from "./matches";
 import { MATCH_DAYS } from "./matches";
+import type { Details } from "./details";
 import type { Posters } from "./posters";
 
 const CHANNEL_PAGE = 500;
@@ -55,6 +56,7 @@ export interface AdapterParts {
   playingLength(): number;
   version: string;
   posters: Posters;
+  details: Details;
   matches: Matches;
   backup: Backup;
   diagnostics: Diagnostics;
@@ -64,14 +66,14 @@ export interface AdapterParts {
 }
 
 export function screenBrain(x: AdapterParts): Brain {
-  const { core, account, network, posters, backup } = x;
+  const { core, account, network, posters, details, backup } = x;
 
   /** the provider's poster, else one found on TVmaze or Wikipedia (asked for in the background) */
   const pic = (id: string, kind: string, title: string, provider: string) => posters.pick(id, kind, title, provider);
   const poster = (t: Tile): PosterItem =>
-    ({ id: t.id, kind: t.kind, title: t.title, caption: t.caption, color: t.colour, poster: pic(t.id, t.kind, t.title, t.poster), listed: t.listed });
+    ({ id: t.id, kind: t.kind, title: t.title, caption: t.caption, color: t.colour, poster: pic(t.id, t.kind, t.title, t.poster), listed: t.listed, imdb: t.imdb, votes: t.votes });
   const wide = (t: ContinueTile): WideItem =>
-    ({ id: t.id, key: t.key, kind: kindOf(t.id), title: t.title, caption: t.sub, progress: t.pct / 100, color: t.colour, still: pic(t.id, kindOf(t.id), t.title, t.poster), listed: t.listed });
+    ({ id: t.id, key: t.key, kind: kindOf(t.id), title: t.title, caption: t.sub, progress: t.pct / 100, color: t.colour, still: pic(t.id, kindOf(t.id), t.title, t.poster), listed: t.listed, imdb: t.imdb, votes: t.votes });
   /** a "Continue watching live TV" channel: its colour and name, as Live TV's preview */
   const recent = (c: RecentChannel): WideItem =>
     ({ id: c.id, key: c.id, kind: "live", title: c.name, caption: c.sub, progress: 0, color: c.colour, listed: c.fav, live: true, version: (c.versions[c.version] || c.versions[0] || { label: "" }).label || undefined });
@@ -179,7 +181,7 @@ export function screenBrain(x: AdapterParts): Brain {
       }
       return new Promise<void>(() => undefined);
     },
-    removeProvider: (id) => account.remove(id).then(() => posters.forget(id)),
+    removeProvider: (id) => account.remove(id).then(() => posters.forget(id)).then(() => details.forget(id)),
     saveProvider: (f) => account.save(f),
     sync: (step) => account.sync(step),
     refresh: () => account.refresh(),

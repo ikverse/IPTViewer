@@ -11,13 +11,16 @@ import type { KeySource } from './focus/keys.ts';
 export type TitleKind = 'movie' | 'series';
 export type PlayKind = 'live' | 'movie' | 'episode';
 
-export interface PosterItem { id: string; kind: TitleKind; title: string; caption: string; color: string; poster?: string; listed: boolean; }
+/** `imdb` and `votes`: the IMDb badge ("8.8", "2.1M"), empty or missing without a rating */
+export interface PosterItem { id: string; kind: TitleKind; title: string; caption: string; color: string; poster?: string; listed: boolean; imdb?: string; votes?: string; }
 /** Continue watching: `key` names the saved position (a movie, or a series' episode) */
 export interface WideItem {
   id: string; key: string; kind: TitleKind | 'live'; title: string; caption: string; progress: number; color: string; still?: string; listed: boolean;
   /** a "Continue watching live TV" channel (not in the mockup): no bar, a LIVE badge before
    *  the caption, `listed` is its favourite, `version` the quality to play it in */
   live?: boolean; version?: string;
+  /** the IMDb badge, as on PosterItem */
+  imdb?: string; votes?: string;
 }
 export interface BannerItem { id: string; title: string; kicker: string; meta: string; color: string; poster?: string; listed: boolean; }
 export interface HomeRow { title: string; wide: boolean; items: (PosterItem | WideItem)[]; }

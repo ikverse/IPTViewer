@@ -15,8 +15,10 @@ use std::collections::{HashMap, HashSet};
 
 use iptviewer_core::art;
 use iptviewer_core::backup;
+use iptviewer_core::details;
 use iptviewer_core::labels::{self, AccountOutcome};
 use iptviewer_core::matches;
+use iptviewer_core::ratings;
 use iptviewer_core::rules;
 use iptviewer_core::xtream::{self, api_url, stream_url, LIST_ACTIONS};
 use iptviewer_core::{Catalog, Credentials, Episode, Facet, FavouriteKind, MemLibrary, NextEpisode, ProviderLists, SearchIndex, Title, WatchItem};
@@ -90,6 +92,11 @@ pub struct State {
     /// Live TV › Matches: the schedule, beIN's channels and the team logos found
     matches: matches::Store,
     pub matches_changed: bool,
+    /// the open provider's looked-up years, countries, languages, genres and ratings
+    details: details::Book,
+    /// the question being asked, and the ratings file being read
+    question: Option<details::Question>,
+    ratings: Option<ratings::RatingsReader>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -227,7 +234,8 @@ impl State {
         views::channel_row(ids::channel_id(i), c, self.lib.is_favourite(FavouriteKind::Channel, &c.key))
     }
 
-    fn set_ready(&mut self, cat: Catalog) -> Value {
+    fn set_ready(&mut self, mut cat: Catalog) -> Value {
+        self.details.fill(&mut cat);
         let places = Places::new(&cat);
         self.episodes.clear();
         self.pages.replace(None);
@@ -510,6 +518,7 @@ impl State {
             };
             let t = if series { &r.cat.series[i] } else { &r.cat.movies[i] };
             let listed = self.in_list(series, t);
+            let (rating, votes) = views::imdb(t);
             out.push(json!({
                 "id": if series { ids::series_id(i) } else { ids::movie_id(i) },
                 "key": key,
@@ -519,6 +528,8 @@ impl State {
                 "poster": t.poster.trim(),
                 "pct": e.percent,
                 "listed": listed,
+                "imdb": rating,
+                "votes": votes,
             }));
         }
         out
@@ -982,6 +993,58 @@ impl State {
         };
         let src = art::Sources::default();
         Ok(json!(picks.into_iter().find(|u| art::picture_allowed(&src, u).is_some())))
+    }
+
+    // ------------------------------------------------------------------ details
+
+    pub fn load_details(&mut self, text: &str) {
+        self.question = None;
+        self.ratings = None;
+        // the ones before go first, so the new ones can use their memory
+        self.details = Default::default();
+        self.details = details::Book::from_text(text);
+    }
+
+    pub fn details_text(&self) -> String {
+        self.details.to_text()
+    }
+
+    /// The next question about the open catalogue, null when there is none.
+    pub fn details_next(&mut self, now: i64) -> Out {
+        let r = self.ready.as_ref().ok_or_else(no_catalogue)?;
+        self.question = self.details.next(&r.cat, now);
+        Ok(match &self.question {
+            Some(q) => json!({ "url": details::ENDPOINT, "query": q.query }),
+            None => Value::Null,
+        })
+    }
+
+    /// False when the answer could not be read: ask again later.
+    pub fn details_from_answer(&mut self, text: &str, now: i64) -> Out {
+        let Some(q) = self.question.take() else { return Ok(json!(false)) };
+        Ok(json!(self.details.read(&q, text, now)))
+    }
+
+    /// Where IMDb's file is, when it is time to read it (null: not now).
+    pub fn ratings_wanted(&mut self, now: i64) -> Out {
+        self.ratings = self.details.ratings_wanted(now).map(ratings::RatingsReader::new);
+        Ok(if self.ratings.is_some() { json!(ratings::RATINGS_URL) } else { Value::Null })
+    }
+
+    pub fn read_ratings(&mut self, piece: &[u8]) -> Out {
+        let r = self.ratings.as_mut().ok_or_else(|| invalid("No ratings were asked for"))?;
+        if r.feed(piece).is_err() {
+            self.ratings = None;
+            return Err(fail("parse", "The ratings could not be read."));
+        }
+        Ok(Value::Null)
+    }
+
+    pub fn end_ratings(&mut self, now: i64) -> Out {
+        let r = self.ratings.take().ok_or_else(|| invalid("No ratings were asked for"))?;
+        let list = r.finish().map_err(|_| fail("parse", "The ratings could not be read."))?;
+        self.details.take_ratings(&list, now);
+        Ok(json!(list.len()))
     }
 
     // ------------------------------------------------------------------ settings

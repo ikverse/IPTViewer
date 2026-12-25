@@ -18,6 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import app.iptviewer.ui.W700
+import app.iptviewer.ui.W500
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -91,6 +101,33 @@ fun HeartButton(listed: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
     TileButton(if (listed) Ic.HeartOn else Ic.Heart, if (listed) Cinema.Coral else Cinema.Text, if (listed) "Remove from my list" else "Add to my list", onClick, modifier, touch, circle, icon)
 
 /**
+ * The IMDb rating at a picture's bottom left (not in the mockup, 2026-12-25): a dark badge with a
+ * gold star, "IMDb 8.8" and the votes. Plain words: IMDb's logo needs its permission. Nothing
+ * without a rating. [size]: the text's size; the rest follows it.
+ */
+@Composable
+fun ImdbBadge(imdb: String, votes: String, modifier: Modifier = Modifier, size: TextUnit = 10.5.sp) {
+    if (imdb.isEmpty()) return
+    val text = remember(imdb, votes) {
+        buildAnnotatedString {
+            append("IMDb $imdb")
+            withStyle(SpanStyle(color = Cinema.Soft, fontWeight = W500)) { append(" · $votes") }
+        }
+    }
+    val u = with(LocalDensity.current) { size.toDp() }
+    Row(modifier.clip(RoundedCornerShape(u * 0.45f)).background(Cinema.Ground).padding(start = u * 0.4f, end = u * 0.5f), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Ic.StarOn, Color(0xFFFFC24B), u)
+        T(text, Type.Cap.copy(fontSize = size, lineHeight = size * 1.8f, fontWeight = W700, color = Cinema.Text), Modifier.padding(start = u * 0.2f), maxLines = 1)
+    }
+}
+
+/** The title lettered on a tile that has no picture, when a rating takes the corner [Art] puts it in. */
+@Composable
+fun BoxScope.TitleAboveBadge(title: String, picture: String, style: TextStyle, pad: Dp, lift: Dp) {
+    if (picture.isEmpty()) T(title, style, Modifier.align(Alignment.BottomStart).padding(start = pad, end = pad, bottom = lift), maxLines = 3)
+}
+
+/**
  * A movie or series poster with its name and caption under it. Tap opens it; long press (or
  * holding OK) opens the menu with Add to / Remove from my list.
  */
@@ -108,7 +145,9 @@ fun PosterTile(
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 3.dp, 3.dp, 9.dp)
-            Art(tile.colour, tile.title, picture, art) {
+            Art(tile.colour, tile.title, picture, art, showTitle = tile.imdb.isEmpty()) {
+                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, Type.ArtTitle, 10.dp, 28.dp)
+                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(4.dp))
                 if (onHeart != null && tileButtonsShown(touch, look.focused)) HeartButton(tile.listed, onHeart, Modifier.align(Alignment.TopEnd))
                 else if (tile.listed) HeartBadge(Modifier.align(Alignment.TopEnd))
             }
@@ -142,7 +181,10 @@ fun WideTile(
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().height(108.dp)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 3.dp, 3.dp, 9.dp)
-            Art(tile.colour, tile.title, picture, art, titleStyle = Type.ArtTitle.copy(fontSize = Type.Row.fontSize, lineHeight = Type.Row.lineHeight)) {
+            val lettering = Type.ArtTitle.copy(fontSize = Type.Row.fontSize, lineHeight = Type.Row.lineHeight)
+            Art(tile.colour, tile.title, picture, art, titleStyle = lettering, showTitle = tile.imdb.isEmpty()) {
+                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 10.dp, 32.dp)
+                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 8.dp))
                 if (!live) ProgressBar(tile.pct, Modifier.align(Alignment.BottomStart), height = 3.dp, track = Color(0x73000000), shape = RoundedCornerShape(0.dp))
                 if (onHeart != null && onRemove != null && tileButtonsShown(touch, look.focused)) {
                     // the heart, then the X in the corner (it asks first)

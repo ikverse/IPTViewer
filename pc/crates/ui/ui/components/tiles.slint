@@ -31,6 +31,44 @@ component TileButton inherits Rectangle {
     }
 }
 
+// The IMDb rating at a picture's bottom left (not in the mockup, 2026-12-25): a dark badge with
+// a gold star, "IMDb 8.8" and the votes. Plain words: IMDb's logo needs its permission. `s` is
+// the tile's scale.
+component ImdbBadge inherits Rectangle {
+    in property <string> rating;
+    in property <string> votes;
+    in property <float> s: 1;
+    width: 26px * root.s + name.preferred-width + 5px * root.s + count.preferred-width + 8px * root.s;
+    height: 27px * T.ts * root.s;
+    border-radius: 6px * root.s;
+    background: T.ground;
+    Icon {
+        x: 7px * root.s;
+        y: (parent.height - self.height) / 2;
+        kind: IconKind.star-on;
+        size: 15px * root.s;
+        tint: #FFC24B;
+    }
+    name := Text {
+        x: 26px * root.s;
+        height: parent.height;
+        text: "IMDb " + root.rating;
+        font-size: 15px * T.ts * root.s;
+        font-weight: 700;
+        color: T.text;
+        vertical-alignment: center;
+    }
+    count := Text {
+        x: name.x + name.preferred-width + 5px * root.s;
+        height: parent.height;
+        text: "· " + root.votes;
+        font-size: 15px * T.ts * root.s;
+        font-weight: 500;
+        color: T.meta;
+        vertical-alignment: center;
+    }
+}
+
 // CSS `.tile.poster`: 2:3 art, name and caption under it. Focus: scale(1.05) around the
 // centre, 4px white outline 4px out, caption turns white. The software renderer has no
 // transforms, so the scale is applied to every size inside the tile instead.
@@ -61,7 +99,8 @@ export component PosterTile inherits Focusable {
             width: box.width;
             height: root.art-h * root.s;
             c: root.vm.color;
-            title: root.vm.title;
+            // with no picture the title is lettered at the bottom: a line up, over the badge
+            title: root.vm.imdb == "" ? root.vm.title : root.vm.title + "\n ";
             poster: root.vm.poster;
             has-poster: root.vm.has-poster;
             rounded: root.vm.rounded;
@@ -69,6 +108,13 @@ export component PosterTile inherits Focusable {
             fs: 24px * root.s;
             lh: 27px * root.s;
             radius: 10px * root.s;
+        }
+        if root.vm.imdb != "": ImdbBadge {
+            x: 8px * root.s;
+            y: (root.art-h - 8px) * root.s - self.height;
+            rating: root.vm.imdb;
+            votes: root.vm.votes;
+            s: root.s;
         }
         // enlarged: the heart adds it to My list or takes it off
         if root.focused && root.vm.heart: TileButton {
@@ -132,7 +178,7 @@ export component WideTile inherits Focusable {
             width: box.width;
             height: 180px * root.s;
             c: root.vm.color;
-            title: root.vm.title;
+            title: root.vm.imdb == "" ? root.vm.title : root.vm.title + "\n ";
             poster: root.vm.still;
             has-poster: root.vm.has-still;
             pad: 18px * root.s;
@@ -157,6 +203,14 @@ export component WideTile inherits Focusable {
                 width: parent.width * clamp(root.vm.pct, 0, 100) / 100;
                 background: T.coral;
             }
+        }
+        // over the bar
+        if root.vm.imdb != "": ImdbBadge {
+            x: 8px * root.s;
+            y: 167px * root.s - self.height;
+            rating: root.vm.imdb;
+            votes: root.vm.votes;
+            s: root.s;
         }
         // enlarged: My list, and remove it from Continue watching (asks first) in the corner
         if root.focused: TileButton {

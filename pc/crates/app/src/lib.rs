@@ -9,6 +9,7 @@ pub mod awake;
 pub mod backup;
 pub mod cloud;
 pub mod convert;
+pub mod details;
 pub mod files;
 pub mod log;
 pub mod matches;

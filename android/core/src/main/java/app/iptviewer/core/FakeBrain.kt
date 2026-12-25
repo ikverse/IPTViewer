@@ -123,7 +123,11 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
 
     private fun chan(id: Id): FakeChannel = channels.firstOrNull { it.id == id } ?: throw BrainException("invalid", "There is no channel $id.")
 
-    private fun tile(t: FakeTitle) = Tile(t.id, t.kind, t.title, "${t.year} · ${t.genre}", t.colour, "", t.id in myList)
+    private fun tile(t: FakeTitle) = Tile(t.id, t.kind, t.title, "${t.year} · ${t.genre}", t.colour, "", t.id in myList, imdb(t), votes(t))
+
+    /** A made-up IMDb rating on most titles. */
+    private fun imdb(t: FakeTitle) = if (t.title.length % 5 == 0) "" else "${5 + t.title.length % 4}.${t.title.length * 7 % 10}"
+    private fun votes(t: FakeTitle) = if (t.title.length % 5 == 0) "" else listOf("950", "12K", "184K", "2.1M")[t.title.length % 4]
 
     private fun row(c: FakeChannel) = ChannelRow(
         c.id, c.num, c.name, c.colour, "", c.id in favourites, c.versions,
@@ -283,7 +287,7 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
         val t = (movies + series).firstOrNull { it.id == id } ?: return@mapNotNull null
         if (p.pos >= p.len * 0.95) return@mapNotNull null
         val left = "${clock(p.len - p.pos)} left"
-        ContinueTile(id, key, t.title, if (s != null) "S$s E$e · $left" else left, t.colour, "", p.pos * 100 / p.len, id in myList)
+        ContinueTile(id, key, t.title, if (s != null) "S$s E$e · $left" else left, t.colour, "", p.pos * 100 / p.len, id in myList, imdb(t), votes(t))
     }
 
     override suspend fun home(day: Long): Home {
@@ -622,6 +626,16 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
         return MatchesView("ok", "", "", 2, filters, f, shown)
     }
     override suspend fun posterFromAnswer(id: Id, service: String, text: String): String? { wait(); return null }
+
+    // ------------------------------------------------------------------ details: nothing is looked up
+
+    override suspend fun loadDetails(text: String?) = Unit
+    override suspend fun detailsNext(now: Seconds): DetailsQuestion? = null
+    override suspend fun detailsFromAnswer(text: String, now: Seconds): Boolean = false
+    override suspend fun detailsText(): String = ""
+    override suspend fun ratingsWanted(now: Seconds): String? = null
+    override suspend fun readRatings(piece: ByteArray) = Unit
+    override suspend fun endRatings(now: Seconds): Int = 0
 
     // ------------------------------------------------------------------ settings
 

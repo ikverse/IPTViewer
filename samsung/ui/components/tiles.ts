@@ -50,9 +50,18 @@ function heart(on: boolean): HTMLElement {
   return h('i.tbtn.heart' + (on ? '.on' : ''), null, icon(on ? 'heart-on' : 'heart'));
 }
 
+/** The IMDb rating at the picture's bottom left (not in the mockup, 2026-12-25). Plain words:
+ *  IMDb's logo needs its permission. No <span> in it: `watchPosters` looks for the title's. */
+function rate(a: HTMLElement, it: PosterItem | WideItem) {
+  if (!it.imdb) return;
+  a.classList.add('rated');
+  a.appendChild(h('div.imdb', null, [icon('star-on'), h('b', null, 'IMDb ' + it.imdb), h('em', null, '· ' + it.votes)]));
+}
+
 export function posterTile(it: PosterItem): HTMLElement {
   watchPosters();
   const a = art(it.color, it.title, it.poster);
+  rate(a, it);
   a.appendChild(heart(it.listed));
   return h('div.tile.poster.f', { tabindex: -1, 'data-id': it.id }, [a, txt('div.cap.name', it.title), h('div.cap', null, it.caption)]);
 }
@@ -60,6 +69,7 @@ export function posterTile(it: PosterItem): HTMLElement {
 export function wideTile(it: WideItem): HTMLElement {
   watchPosters();
   const a = art(it.color, it.title, it.still);
+  rate(a, it);
   a.appendChild(heart(it.listed));
   a.appendChild(h('i.tbtn.cross', null, icon('cross')));
   // a "Continue watching live TV" channel: no bar, the LIVE badge before its caption

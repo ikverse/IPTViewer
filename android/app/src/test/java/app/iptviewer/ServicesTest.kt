@@ -22,6 +22,7 @@ import kotlinx.serialization.json.put
 import app.iptviewer.nav.Route
 import app.iptviewer.player.FakePlayer
 import app.iptviewer.player.TrackPreferences
+import app.iptviewer.services.Details
 import app.iptviewer.services.MSG_NO_LISTS
 import app.iptviewer.services.MSG_REFRESHED
 import app.iptviewer.services.MSG_REFRESH_FAILED
@@ -709,5 +710,60 @@ class ServicesTest {
         assertEquals("On", s.brain.cycleSetting(SettingKeys.MATCHES))
         // the Matches view is there, waiting for a schedule
         assertEquals("loading", s.brain.matchesView("All", nowSeconds(), 7).state)
+    }
+
+    /** Missing details (made-up answers): looked up in the background, there at the next start. */
+    @Test
+    fun missingDetailsFillInAtTheNextStart() = runBlocking {
+        val file = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.GZIPOutputStream(o).use { it.write("tconst\taverageRating\tnumVotes\ntt0000007\t8.8\t2100000\n".toByteArray()) }
+        }.toByteArray()
+        var fetched = 0
+        val net = object : Network by network {
+            override suspend fun getBytes(url: String, timeoutMs: Long, headers: Map<String, String>): ByteArray =
+                if (url.startsWith("https://datasets.imdbws.com/")) file.also { fetched++ } else network.getBytes(url, timeoutMs, headers)
+        }
+        fun line(f: String, p: String, v: String) = """{"f":{"value":"http://www.wikidata.org/entity/$f"},"p":{"value":"$p"},"vs":{"value":"$v"}}"""
+        var busy = true
+        network.server = { _, url, _, _ ->
+            assertEquals("https://query.wikidata.org/sparql", url)
+            val film = listOf(
+                line("Q7", "name", "The Made Up Film"), line("Q7", "imdb", "tt0000007"), line("Q7", "kind", "Q1"),
+                line("Q7", "country", "Q2"), line("Q1", "label", "film"), line("Q2", "label", "Japan"),
+            )
+            if (busy) SendAnswer(429, "busy") else SendAnswer(200, """{"results":{"bindings":[${film.joinToString(",")}]}}""")
+        }
+        suspend fun countries(s: RealServices) = s.brain.filterValues(Lists.MOVIES, "Country", emptyMap()).map { it.label }
+
+        val player = FakePlayer()
+        val s = app(player, net)
+        s.start()
+        signInAndSync(s, "Home", HOME)
+        assertEquals(Details.Turn.FAILED, s.detailsTurn())
+        busy = false
+        assertEquals(Details.Turn.ASKED, s.detailsTurn())
+        assertTrue(network.sent.last().third.startsWith("query=") && !network.sent.last().third.contains(HOME.username))
+        network.setOnline(false)
+        assertEquals("nothing is asked with no connection", Details.Turn.NOTHING, s.detailsTurn())
+        network.setOnline(true)
+        assertEquals("the ratings, once every title was asked about", Details.Turn.FINISHED, s.detailsTurn())
+        assertEquals(Details.Turn.NOTHING, s.detailsTurn())
+        assertEquals(1, fetched)
+        assertFalse("the open lists do not change", "Japan" in countries(s))
+        s.flush()
+
+        val again = app(net = net)
+        again.start()
+        assertTrue("filled in from the saved lookups", "Japan" in countries(again))
+        val badges = again.brain.titles(Lists.MOVIES, emptyMap(), 0, 100).items.filter { it.imdb.isNotEmpty() }.map { it.imdb to it.votes }
+        assertEquals("the tile's IMDb badge", listOf("8.8" to "2.1M"), badges)
+        again.openingRefreshIdle()
+        assertTrue("and after the refresh on opening", "Japan" in countries(again))
+        val asked = network.sent.size
+        assertEquals("nothing is asked twice", Details.Turn.FINISHED, again.detailsTurn())
+        assertEquals(asked to 1, network.sent.size to fetched)
+
+        again.removeProvider("p1")
+        assertNull(FileStorage(root).loadApp("details.p1"))
     }
 }

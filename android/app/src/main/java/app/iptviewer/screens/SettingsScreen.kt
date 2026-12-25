@@ -318,6 +318,10 @@ fun SettingsScreen(app: AppState) {
                     else press(SIcon.Refresh, "Check for updates", update.line) { u.press(app::showToast) }
                 }
                 info("Series posters from TVmaze.com (CC BY-SA)")
+                // the words IMDb asks for (its ratings, and which of two titles is meant): two
+                // rows, as one would be cut short
+                info("Information courtesy of IMDb (https://www.imdb.com).")
+                info("Used with permission.")
             }
         }
     }

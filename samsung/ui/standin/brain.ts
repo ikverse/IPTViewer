@@ -49,7 +49,12 @@ export function standInBrain(): Brain {
   const all = (): Title[] => (movies as Title[]).concat(series);
   const find = (id: string): Title | undefined => all().find(t => t.id === id);
   const quality = (t: Title) => t.quality.join(' / ');
-  const posterOf = (t: Title): PosterItem => ({ id: t.id, kind: isSeries(t) ? 'series' : 'movie', title: t.title, caption: `${t.year} · ${t.genre}`, color: t.color, listed: !!listed[t.id] });
+  /** a made-up IMDb rating on most titles */
+  const imdbOf = (t: Title) => {
+    const n = t.title.length;
+    return n % 5 ? { imdb: (5 + (n * 7 % 40) / 10).toFixed(1), votes: ['950', '12K', '184K', '2.1M'][n % 4] } : {};
+  };
+  const posterOf = (t: Title): PosterItem => ({ id: t.id, kind: isSeries(t) ? 'series' : 'movie', title: t.title, caption: `${t.year} · ${t.genre}`, color: t.color, listed: !!listed[t.id], ...imdbOf(t) });
   const notShow = (t: Title) => t.genre !== 'Wrestling' && t.genre !== 'Sports';
 
   function continueItems(): WideItem[] {
@@ -61,7 +66,7 @@ export function standInBrain(): Brain {
       const t = find(id);
       if (!t) return;
       const left = clock(p.len - p.pos) + ' left';
-      out.push({ id, key, kind: isSeries(t) ? 'series' : 'movie', title: t.title, caption: se ? `S${se} E${ep} · ${left}` : left, progress: p.pos / p.len, color: t.color, listed: !!listed[id] });
+      out.push({ id, key, kind: isSeries(t) ? 'series' : 'movie', title: t.title, caption: se ? `S${se} E${ep} · ${left}` : left, progress: p.pos / p.len, color: t.color, listed: !!listed[id], ...imdbOf(t) });
     });
     return out;
   }

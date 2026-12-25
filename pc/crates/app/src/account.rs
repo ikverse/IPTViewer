@@ -84,7 +84,8 @@ pub fn run(job: Job, paths: &Paths, report: &(dyn Fn(Report) + Send + Sync)) {
             report(Report::Progress(rows(10)));
             let stored = CatalogueStore::open(&paths.catalogue()).and_then(|mut s| s.replace_all(&lists, now_secs()));
             match stored {
-                Ok(cat) => {
+                Ok(mut cat) => {
+                    crate::details::fill(paths, &mut cat);
                     report(Report::Progress(rows(100)));
                     log::line(&format!("sync done: {} channels, {} movies, {} series", cat.channels.len(), cat.movies.len(), cat.series.len()));
                     report(Report::Synced(Arc::new(cat)));

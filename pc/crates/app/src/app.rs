@@ -27,6 +27,7 @@ use slint::{ComponentHandle, Image};
 
 use crate::account::{self, Job, Report};
 use crate::art::{Art, ArtJob, Found, Grabber, Sources};
+use crate::details::Details;
 use crate::cloud::{Answer, Cloud};
 use iptviewer_core::cloud::{self as cloudcore, Content, Fail, Finish, Session, SyncProvider};
 use crate::awake;
@@ -279,6 +280,8 @@ pub struct App {
     import_pending: Option<crate::backup::Backup>,
     /// Live TV › Matches: the schedule and logos
     matches: crate::matches::Matches,
+    /// missing years, countries, languages and genres, and IMDb ratings
+    details: Details,
     /// the IPTViewer account and its sync
     cloud: Cloud,
     acct: Acct,
@@ -387,6 +390,8 @@ impl App {
             files,
             import_pending: None,
             matches,
+            // only a release looks them up: tests give a made-up server (`set_details`)
+            details: Details::new(crate::update::release_build().then(Default::default)),
             cloud,
             acct: Acct { saved, last_try: account::now_secs(), ..Default::default() },
             upd: Upd::default(),
@@ -402,6 +407,11 @@ impl App {
     /// The player, once the window exists (see `main.rs` for the order).
     pub fn set_video(&mut self, v: Box<dyn Video>) {
         self.video = Some(v);
+    }
+
+    /// Looks details up somewhere else (tests: a made-up server).
+    pub fn set_details(&mut self, d: Details) {
+        self.details = d;
     }
 
     pub fn inbox(&self) -> Inbox {
@@ -799,6 +809,7 @@ impl App {
         self.poster_urls = conv.poster_urls;
         self.poster_owner = conv.poster_owner;
         self.art_gen = self.art.reset(self.current.as_ref().map(|_| self.paths.clone()));
+        self.details.open(self.current.as_ref().map(|_| (&self.paths, cat.clone())));
         self.asked_posters.clear();
         self.asked_stills.clear();
         self.new_posters.clear();
@@ -846,6 +857,7 @@ impl App {
         self.job = None;
         self.playing = None;
         self.art.set_playing(false);
+        self.details.set_playing(false);
         self.video_do(|v| v.stop());
         log::line("signed out");
         self.show_providers(false);
@@ -1290,6 +1302,7 @@ impl App {
         self.closing = None;
         self.waiting_play = None;
         self.art.set_playing(false);
+        self.details.set_playing(false);
     }
 
     /// Opens a saved provider's folder: its library, catalogue, posters and login.
@@ -1417,7 +1430,10 @@ impl App {
             log::add_secret(&l.username);
         }
         self.client = self.login.as_ref().map(|l| Arc::new(Client::new(Credentials::new(&l.server, &l.username, &l.password))));
-        let cat = CatalogueStore::open(&self.paths.catalogue()).and_then(|s| s.load());
+        let mut cat = CatalogueStore::open(&self.paths.catalogue()).and_then(|s| s.load());
+        if let Ok(Some(c)) = &mut cat {
+            crate::details::fill(&self.paths, c);
+        }
         let cat = match cat {
             Ok(c) => c,
             Err(e) => {
@@ -1758,8 +1774,9 @@ impl App {
         let kind = Ids::parse(arg.split(':').next().unwrap_or("")).map(|x| x.0).unwrap_or(Kind::Movie);
         self.playing = Some(Playing { arg: arg.to_string(), kind, duration: 0.0, pos: start, prefs_done: false });
         self.tracks = Tracks::default();
-        // no poster lookups while something plays
+        // no lookups while something plays
         self.art.set_playing(true);
+        self.details.set_playing(true);
         let url = match self.url_for(arg, start) {
             Ok(Some(u)) => u,
             Ok(None) => return, // waiting for the episode list
@@ -1858,6 +1875,7 @@ impl App {
     /// written, or after 1 second at most).
     fn close_video(&mut self) {
         self.art.set_playing(false);
+        self.details.set_playing(false);
         if let Some(m) = &self.media {
             m.stopped();
         }

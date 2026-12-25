@@ -101,6 +101,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .wide .tbtn.heart { left: 12px; }
 .wide .tbtn.cross { right: 12px; }
 
+/* the IMDb rating at a picture's bottom left (not in the mockup) */
+.imdb { position: absolute; z-index: 3; left: 9px; bottom: 9px; padding: 0 9px 0 7px; border-radius: 7px; background: #0B0B0F; color: #F4F2EE;
+  font-size: calc(15px * var(--f)); line-height: 1.8; font-weight: 700; white-space: nowrap; }
+.imdb .ic { display: inline-block; width: 17px; height: 17px; margin-right: 4px; vertical-align: -2px; color: #FFC24B; }
+.imdb em { margin-left: 5px; font-style: normal; font-weight: 500; color: #D6D2CA; }
+.wide .imdb { bottom: 15px; }
+.art.rated > span { margin-bottom: calc(27px * var(--f)); } /* a title with no picture stays above it */
+
 /* rows of tiles (Home) */
 .hrow { position: relative; }
 .hrow h2 { padding: 0 80px; margin-bottom: 6px; font-size: calc(26px * var(--f)); line-height: 34px; font-weight: 800; white-space: nowrap; }

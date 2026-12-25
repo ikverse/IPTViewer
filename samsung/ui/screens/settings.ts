@@ -160,6 +160,10 @@ export function settingsScreen(): Screen {
     } else {
       info('Version', s.version);
       info('Series posters from TVmaze.com (CC BY-SA)', '');
+      // the words IMDb asks for (its ratings, and which of two titles is meant): two rows, as
+      // one would be cut short
+      info('Information courtesy of IMDb (https://www.imdb.com).', '');
+      info('Used with permission.', '');
       row(null, 'Diagnostics', '', () => app.go('diagnostics'));
       add(h('h3', null, 'The remote’s buttons'));
       add(h('div.skeylist', null, REMOTE.map(([k, w]) => h('div', null, [h('span.kcap', null, h('b', null, k)), h('span', null, w)]))));

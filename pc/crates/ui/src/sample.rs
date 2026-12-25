@@ -2,6 +2,7 @@
 //! Every title, channel and name here is invented for this crate; nothing comes from
 //! `sample/` or `mockup/src/data.js`. Posters are flat pictures drawn in code.
 
+use iptviewer_core::ratings::Rating;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 /// The eight filters, in the mockup's order (FACETS in shared.js).
@@ -74,6 +75,9 @@ impl RuleItem for Title {
     fn rating(&self) -> Option<f64> {
         self.rating
     }
+    fn imdb(&self) -> Option<Rating> {
+        self.imdb
+    }
     fn has_poster(&self) -> bool {
         self.poster.is_some()
     }
@@ -120,6 +124,8 @@ pub struct Title {
     pub added: i64,
     /// The provider's rating out of 10, when it sends one.
     pub rating: Option<f64>,
+    /// The IMDb rating on its tiles.
+    pub imdb: Option<Rating>,
 }
 
 pub struct Catalogue {
@@ -351,7 +357,7 @@ pub fn catalogue() -> Catalogue {
         // made-up dates, newest first in list order, and a made-up rating on most titles
         let added = SAMPLE_NOW - i as i64 * 2 * DAY;
         let rating = (hash(title) % 5 != 0).then(|| 5.0 + (hash(title) % 40) as f64 / 10.0);
-        movies.push(Title { id: format!("m{i}"), kind: Kind::Movie, title: title.to_string(), color, poster, t, cats: vec![cat], raws, seasons: vec![], added, rating });
+        movies.push(Title { id: format!("m{i}"), kind: Kind::Movie, title: title.to_string(), color, poster, t, cats: vec![cat], raws, seasons: vec![], added, rating, imdb: imdb(title, rating) });
     }
 
     let mut series = Vec::new();
@@ -381,11 +387,17 @@ pub fn catalogue() -> Catalogue {
         let raws = quals.split_whitespace().map(|q| format!("{} {}", q, title)).collect();
         let added = SAMPLE_NOW - i as i64 * DAY;
         let rating = (hash(title) % 4 != 0).then(|| 5.0 + (hash(title) % 40) as f64 / 10.0);
-        series.push(Title { id: format!("s{i}"), kind: Kind::Series, title: title.to_string(), color, poster, t, cats: vec![cat], raws, seasons: seasons.to_vec(), added, rating });
+        series.push(Title { id: format!("s{i}"), kind: Kind::Series, title: title.to_string(), color, poster, t, cats: vec![cat], raws, seasons: seasons.to_vec(), added, rating, imdb: imdb(title, rating) });
     }
 
     let home_rows = home_rows(SAMPLE_HOME_DAY);
     Catalogue { stations, movies, series, categories, posters, home_rows, day: SAMPLE_HOME_DAY, episode_names: Default::default() }
+}
+
+/// A made-up IMDb rating, for the titles with a made-up rating: the same, with votes from
+/// 1,000 to 3 million.
+fn imdb(title: &str, rating: Option<f64>) -> Option<Rating> {
+    rating.map(|r| Rating { tenths: (r * 10.0).round() as u8, votes: 1_000 * 3u32.pow(hash(title) as u32 % 8) + hash(title) as u32 % 700 })
 }
 
 /// The sample clock's day, in Unix seconds (12 December 2026, 21:04 UTC).

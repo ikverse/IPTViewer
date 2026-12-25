@@ -179,6 +179,7 @@ impl CatalogueStore {
             ("titles", "plot", "TEXT NOT NULL DEFAULT ''"),
             ("title_copies", "year", "TEXT NOT NULL DEFAULT ''"),
             ("titles", "added", "INTEGER NOT NULL DEFAULT 0"),
+            ("titles", "language_guessed", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             let has: bool = conn.query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=?1"), [column], |r| r.get::<_, i64>(0))? > 0;
             if !has {
@@ -247,7 +248,7 @@ impl CatalogueStore {
                 put_tags("live", c.index, &c.tags)?;
             }
             let mut ti = tx.prepare(
-                "INSERT INTO titles(kind,idx,key,title,poster,color,categories,raws,rating,cast_,plot,added) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                "INSERT INTO titles(kind,idx,key,title,poster,color,categories,raws,rating,cast_,plot,added,language_guessed) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             )?;
             let mut cp = tx.prepare(
                 "INSERT INTO title_copies(kind,title_idx,pos,stream_id,raw,category,extension,quality,year) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -266,7 +267,8 @@ impl CatalogueStore {
                         t.rating,
                         t.cast,
                         t.plot,
-                        t.added
+                        t.added,
+                        t.language_guessed
                     ])?;
                     for (p, c) in t.copies.iter().enumerate() {
                         cp.execute(params![kind, t.index as i64, p as i64, c.stream_id, c.raw, c.category, c.extension, json(&c.quality), c.year])?;
@@ -318,7 +320,7 @@ impl CatalogueStore {
             }
         }
         for kind in ["movie", "series"] {
-            let mut st = self.conn.prepare("SELECT idx,key,title,poster,color,categories,raws,rating,cast_,plot,added FROM titles WHERE kind=?1 ORDER BY idx")?;
+            let mut st = self.conn.prepare("SELECT idx,key,title,poster,color,categories,raws,rating,cast_,plot,added,language_guessed FROM titles WHERE kind=?1 ORDER BY idx")?;
             let list: Vec<Title> = st
                 .query_map([kind], |r| {
                     Ok(Title {
@@ -333,6 +335,7 @@ impl CatalogueStore {
                         cast: r.get(8)?,
                         plot: r.get(9)?,
                         added: r.get(10)?,
+                        language_guessed: r.get(11)?,
                         ..Default::default()
                     })
                 })?

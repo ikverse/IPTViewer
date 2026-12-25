@@ -18,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::js::{self, ci, collapse_ws, is_match, len16, replace_str, replace_with, rx, trim, Gated};
 use crate::learn::Habits;
+use crate::ratings::Rating;
 use crate::words::{words, Meaning, Scope};
 
 // ---------------------------------------------------------------- facets and tags
@@ -829,6 +830,14 @@ pub struct Title {
     /// none. For a series this is its `last_modified`, which a new episode moves on.
     #[serde(default)]
     pub added: i64,
+    /// The language was read from the letters of the name or taken from its neighbours, not
+    /// given by a category: one looked up (`crate::details`) replaces it.
+    #[serde(default)]
+    pub language_guessed: bool,
+    /// The IMDb rating shown on its tiles. It comes from the device's own lookups
+    /// (`crate::details`) each time the catalogue is loaded and is never saved with it.
+    #[serde(skip)]
+    pub imdb: Option<Rating>,
 }
 
 /// One playable version of a channel.
@@ -974,6 +983,8 @@ pub fn build_titles(rows: &[Row], habits: &Habits, series: bool) -> Vec<Title> {
             t.genre = fg;
         }
         if t.language.is_empty() {
+            // the letters, or else the neighbours (`latin_languages`)
+            it.language_guessed = true;
             if let Some(l) = w.script_language(&it.title) {
                 t.language.push(l.to_string());
             }

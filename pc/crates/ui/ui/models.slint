@@ -13,6 +13,9 @@ export struct PosterVM {
     has-poster: bool,
     // `poster` is the tiles' copy with round corners (no clip needed)
     rounded: bool,
+    // the IMDb badge: "8.8" and "2.1M", empty when the title has no rating
+    imdb: string,
+    votes: string,
 }
 
 export struct PosterRowVM {
@@ -33,6 +36,9 @@ export struct WideVM {
     // a channel of "Continue watching live TV" (not in the mockup): `id` and `key` are the
     // channel's id, `listed` its favourite star; no bar, a LIVE badge before `sub`
     live: bool,
+    // the IMDb badge, as on PosterVM
+    imdb: string,
+    votes: string,
 }
 
 // kind: 0 poster row of 8, 1 wide tiles of 5 (Continue watching, Continue watching live TV)

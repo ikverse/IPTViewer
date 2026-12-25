@@ -132,6 +132,19 @@ impl Core {
         self.brain.load_catalogue(bytes)
     }
 
+    /// `loadDetails`, `detailsText`: the open provider's saved lookups, as they are.
+    pub fn load_details(&mut self, text: &str) {
+        self.brain.load_details(text);
+    }
+    pub fn details_text(&self) -> String {
+        self.brain.details_text()
+    }
+
+    /// `readRatings`: a piece of IMDb's file.
+    pub fn read_ratings(&mut self, piece: &[u8]) -> String {
+        self.brain.read_ratings(piece)
+    }
+
     /// For timing tests: the WebAssembly memory in megabytes and how often it has grown.
     pub fn memory_report(&self) -> String {
         json!({ "mb": (pages_now() * PAGE) as f64 / 1048576.0, "grows": GROWS.load(Relaxed) }).to_string()

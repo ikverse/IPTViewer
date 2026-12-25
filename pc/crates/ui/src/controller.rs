@@ -469,6 +469,11 @@ pub struct Controller {
     m_drawn: (usize, i32),
 }
 
+/// The words of a tile's IMDb badge ("8.8", "2.1M"); empty when the title has no rating.
+fn imdb_badge(it: &Title) -> (SharedString, SharedString) {
+    it.imdb.map(|r| (ss(r.label()), ss(r.votes_label()))).unwrap_or_default()
+}
+
 impl Controller {
     pub(crate) fn new(w: &AppWindow, me: Weak<Shared>, reg: Rc<RefCell<Registry>>, cat: Catalogue) -> Self {
         let mut lib = Library::default();
@@ -2044,6 +2049,7 @@ impl Controller {
         let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
         let rounded = tile.is_some();
         let pic = tile.or(pic);
+        let (imdb, votes) = imdb_badge(it);
         PosterVM {
             rounded,
             fid,
@@ -2055,6 +2061,8 @@ impl Controller {
             color: col(it.color),
             has_poster: pic.is_some(),
             poster: pic.unwrap_or_default(),
+            imdb,
+            votes,
         }
     }
 
@@ -2064,6 +2072,7 @@ impl Controller {
         let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
         let rounded = tile.is_some();
         let pic = tile.or(pic);
+        let (imdb, votes) = imdb_badge(it);
         PosterVM {
             rounded,
             fid,
@@ -2075,6 +2084,8 @@ impl Controller {
             color: col(it.color),
             has_poster: pic.is_some(),
             poster: pic.unwrap_or_default(),
+            imdb,
+            votes,
         }
     }
 
@@ -2238,6 +2249,7 @@ impl Controller {
             .filter_map(|(i, c)| {
                 let it = self.find(&c.id)?;
                 let pic = self.still_img(&c.key, it);
+                let (imdb, votes) = imdb_badge(it);
                 Some(WideVM {
                     fid: al.id("home", &format!("play:{}", c.key), &format!("c{i}")),
                     id: ss(&it.id),
@@ -2250,6 +2262,8 @@ impl Controller {
                     still: pic.unwrap_or_default(),
                     pct: c.pct,
                     live: false,
+                    imdb,
+                    votes,
                 })
             })
             .collect();
@@ -2275,6 +2289,8 @@ impl Controller {
                     still: Image::default(),
                     pct: 0.0,
                     live: true,
+                    imdb: SharedString::new(),
+                    votes: SharedString::new(),
                 }
             })
             .collect();
@@ -3141,6 +3157,11 @@ impl Controller {
                 }
                 // the credit TVmaze's licence asks for (CC BY-SA)
                 rows.push(info("Series posters from TVmaze.com (CC BY-SA)", ""));
+                // the words IMDb asks for (its ratings, and which of two titles is meant): two
+                // rows, as one would be cut short
+                for part in iptviewer_core::ratings::IMDB_CREDIT.split_inclusive(". ") {
+                    rows.push(info(part.trim(), ""));
+                }
             }
         }
         let tile = |n: usize, l: &str| STileVM { value: ss(thousands(n)), label: ss(l) };

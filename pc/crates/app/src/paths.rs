@@ -67,6 +67,10 @@ impl Paths {
     pub fn art_of(&self, key: &str) -> PathBuf {
         self.art().join(format!("{:016x}.img", fnv(key)))
     }
+    /// Years, countries, languages, genres and ratings looked up for the provider's titles
+    pub fn details(&self) -> PathBuf {
+        self.root.join("details.json")
+    }
     /// Live TV › Matches: the saved schedule and found logos (the same for every provider)
     pub fn matches(&self) -> PathBuf {
         self.root.join("matches.json")
