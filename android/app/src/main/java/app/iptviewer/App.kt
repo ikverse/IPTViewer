@@ -80,6 +80,7 @@ import app.iptviewer.ui.Ic
 import app.iptviewer.ui.components.BottomBar
 import app.iptviewer.ui.components.ConfirmBox
 import app.iptviewer.ui.components.IconButton
+import app.iptviewer.ui.components.LocalBadges
 import app.iptviewer.ui.components.Logo
 import app.iptviewer.ui.components.OfflineBar
 import app.iptviewer.ui.components.OptionItem
@@ -130,10 +131,14 @@ fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = 
             when (n) {
                 Notice.Expired -> if (app.nav.current !is Route.Player) app.nav.reset(Route.Expired)
                 Notice.CatalogueChanged -> app.changed()
+                Notice.DetailsFound -> app.detailsFound()
                 is Notice.Say -> if (app.nav.current !is Route.Player) app.showToast(n.text)
             }
         }
     }
+
+    // looked-up details go into the lists when the screen changes
+    LaunchedEffect(app.nav.current) { app.takeDetails() }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Cinema.Ground).pointerInput(Unit) {
@@ -151,7 +156,7 @@ fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = 
         },
     ) {
         val window = Window(widthClassOf(maxWidth.value), maxWidth.value, maxHeight.value, posture)
-        CompositionLocalProvider(LocalWindow provides window, LocalMouse provides app.mouse) {
+        CompositionLocalProvider(LocalWindow provides window, LocalMouse provides app.mouse, LocalBadges provides app) {
             CinemaTheme(app.textSize) {
                 if (!started) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Logo() }

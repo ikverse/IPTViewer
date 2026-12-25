@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { requireTitles } from "../../samsung/build/titles.mjs";
 
 const LG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(LG, "dist");
@@ -21,6 +22,7 @@ const OUT = join(DIST, "IPTViewer-LG.ipk");
 // 1 Jan 2026 00:00 UTC: the same bytes every build
 const TIME = Date.UTC(2026, 0, 1) / 1000;
 
+requireTitles(DIST, resolve(LG, ".."));
 if (!existsSync(join(DIST, "appinfo.json"))) {
   console.error("dist/ is not built. Run `npm run build` first (npm run package does this for you).");
   process.exit(1);

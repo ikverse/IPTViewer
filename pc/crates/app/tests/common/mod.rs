@@ -39,6 +39,8 @@ pub struct Provider {
     /// 1 do not answer yet, 2 answer get_series_categories and send get_series's first
     /// SERIES_PART bytes, then hold the rest until it is 0 again
     pub series_gate: u8,
+    /// add the movie Brand New Day (stream 205), added after the title database was made
+    pub new_movie: bool,
     /// add a "BEIN SPORT 1 HD" channel (stream 14), for Live TV › Matches
     pub bein: bool,
     /// every request line received
@@ -57,7 +59,7 @@ impl Server {
     pub fn start() -> Server {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
-        let state = Arc::new(Mutex::new(Provider { password: PASS.into(), status: "Active".into(), exp: 1_893_456_000, fail_vod: false, two_copies: false, series_gate: 0, bein: false, requests: vec![] }));
+        let state = Arc::new(Mutex::new(Provider { password: PASS.into(), status: "Active".into(), exp: 1_893_456_000, fail_vod: false, two_copies: false, new_movie: false, series_gate: 0, bein: false, requests: vec![] }));
         let st = state.clone();
         std::thread::spawn(move || {
             for s in l.incoming().flatten() {
@@ -141,6 +143,9 @@ fn serve(s: TcpStream, st: &Mutex<Provider>, port: u16) {
             }
             if action == "get_vod_streams" && p.two_copies {
                 body = body.trim_end().trim_end_matches(']').to_string() + r#",{"num":4,"name":"Paper Lantern SD","stream_id":204,"category_id":"20","container_extension":"mkv"}]"#;
+            }
+            if action == "get_vod_streams" && p.new_movie {
+                body = body.trim_end().trim_end_matches(']').to_string() + r#",{"num":5,"name":"Brand New Day","stream_id":205,"category_id":"21","added":"1798300000","container_extension":"mkv"}]"#;
             }
             ("200 OK", "application/json", body.into_bytes())
         }
@@ -684,15 +689,15 @@ fn serve_matches(s: TcpStream, rq: &Mutex<Vec<String>>, port: u16) {
 
 // ------------------------------------------------------------------ the fake detail services
 
-/// Wikidata's answers about the made-up titles, and IMDb's ratings file, on 127.0.0.1.
+/// Wikidata, TVmaze and IMDb's ratings file, on 127.0.0.1 (the title database is packed).
 #[derive(Default)]
 pub struct DetailsState {
-    /// refuse this many questions first ("too many requests")
-    pub busy: u32,
-    /// every question received
+    /// answer nothing yet
+    pub hold: bool,
+    /// every request received: "sparql", "search/shows?q=…", "ratings.tsv.gz"
     pub asked: Vec<String>,
-    /// how often the ratings file was fetched
-    pub ratings: u32,
+    /// the text of every question to Wikidata
+    pub questions: Vec<String>,
 }
 
 pub struct FakeDetails {
@@ -714,88 +719,90 @@ impl FakeDetails {
         });
         FakeDetails { port, state }
     }
-    /// A lookup that asks this server, without the real one's waiting times.
-    pub fn details(&self) -> iptviewer_app::details::Details {
+    /// A database about the made-up titles and this server, without the waiting times.
+    pub fn places(&self) -> iptviewer_app::details::Places {
         let b = format!("http://127.0.0.1:{}", self.port);
-        iptviewer_app::details::Details::new(Some(iptviewer_app::details::Places {
-            wikidata: format!("{b}/sparql"),
-            ratings: format!("{b}/ratings.tsv.gz"),
-            pause: Duration::from_millis(20),
-            retry: Duration::from_millis(400),
-        }))
+        let wikidata = details_file(&[
+            ("Paper Lantern", false, 11, 2026, "Japan", "Japanese", "Drama"),
+            // two films of one name: the ratings tell which is meant
+            ("Silent Dunes", false, 12, 1971, "Italy", "Italian", "Western"),
+            ("Silent Dunes", false, 13, 1994, "France", "French", "Comedy"),
+            // the provider's film of this name is a newer one
+            ("Brand New Day", false, 15, 1950, "Italy", "Italian", "War"),
+        ]);
+        let tvmaze = details_file(&[("Quiet Harbour", true, 14, 2019, "Spain", "Spanish", "Drama")]);
+        let sum = |f: &[u8]| iptviewer_core::files::Sum::of(f).text();
+        let list = format!(r#"{{"wikidata":{{"sum":"{}","made":"2026-12-25"}},"tvmaze":{{"sum":"{}","made":"2026-12-25"}}}}"#, sum(&wikidata), sum(&tvmaze));
+        let database = iptviewer_app::details::Database { list: list.into(), wikidata: wikidata.into(), tvmaze: tvmaze.into() };
+        iptviewer_app::details::Places { database, ratings: format!("{b}/ratings.tsv.gz"), services: Some(b), retry: Duration::from_millis(300) }
     }
-    pub fn asked(&self) -> usize {
-        self.state.lock().unwrap().asked.len()
-    }
-    pub fn ratings(&self) -> u32 {
-        self.state.lock().unwrap().ratings
+    pub fn asked(&self, what: &str) -> usize {
+        self.state.lock().unwrap().asked.iter().filter(|a| *a == what).count()
     }
 }
 
-/// One made-up title as Wikidata answers: (item and IMDb number, name, year, kind, country, language, genre).
-fn wikidata_lines(t: &(u32, &str, &str, &str, &str, &str, &str)) -> Vec<String> {
-    let (n, name, year, kind, country, lang, genre) = t;
-    let line = |f: &str, p: &str, v: &str| format!(r#"{{"f":{{"value":"http://www.wikidata.org/entity/{f}"}},"p":{{"value":"{p}"}},"vs":{{"value":"{v}"}}}}"#);
-    let me = format!("Q{n}");
-    let mut out = vec![line(&me, "name", name), line(&me, "imdb", &format!("tt{n:07}")), line(&me, "year", year)];
-    for (i, (p, label)) in [("kind", kind), ("country", country), ("lang", lang), ("genre", genre)].into_iter().enumerate() {
-        let q = format!("Q9{n}{i}");
-        out.push(line(&me, p, &q));
-        out.push(line(&q, "label", label));
+fn gz(text: &str) -> Vec<u8> {
+    let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+    z.write_all(text.as_bytes()).unwrap();
+    z.finish().unwrap()
+}
+
+/// A details file of made-up titles: (name, series, number and IMDb number, year, country, language, genre).
+fn details_file(titles: &[(&str, bool, u32, i32, &str, &str, &str)]) -> Vec<u8> {
+    use iptviewer_core::files::{end_line, line_of, HEAD};
+    let mut lines = vec![HEAD.to_string()];
+    for (name, series, n, year, country, language, genre) in titles {
+        let one = |s: &str| vec![s.to_string()];
+        let f = iptviewer_core::details::Found { item: *n, imdb: *n, series: *series, year: *year, countries: one(country), languages: one(language), genres: one(genre), ..Default::default() };
+        lines.push(line_of(&f, &one(name)).unwrap());
     }
-    out
+    lines.push(end_line(titles.len()));
+    gz(&(lines.join("\n") + "\n"))
 }
 
 fn serve_details(s: TcpStream, st: &Mutex<DetailsState>) {
-    use std::io::Read;
     let mut r = BufReader::new(s.try_clone().unwrap());
     let mut first = String::new();
     if r.read_line(&mut first).is_err() {
         return;
     }
-    let mut length = 0;
+    let mut long = 0;
     loop {
         let mut h = String::new();
         if r.read_line(&mut h).is_err() || h.trim().is_empty() {
             break;
         }
-        if let Some((k, v)) = h.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                length = v.trim().parse().unwrap_or(0);
-            }
+        if let Some(n) = h.to_lowercase().strip_prefix("content-length:") {
+            long = n.trim().parse().unwrap();
         }
     }
-    let mut body = vec![0; length];
-    if r.read_exact(&mut body).is_err() {
-        return;
-    }
+    let mut body = vec![0; long];
+    std::io::Read::read_exact(&mut r, &mut body).unwrap();
+    let what = first.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
     let mut g = st.lock().unwrap();
-    let (status, answer): (&str, Vec<u8>) = if first.starts_with("POST /sparql") {
-        g.asked.push(decode(&String::from_utf8_lossy(&body)));
-        if g.busy > 0 {
-            g.busy -= 1;
-            ("429 Too Many Requests", b"busy".to_vec())
-        } else {
-            let titles = [
-                (11, "Paper Lantern", "2026", "film", "Japan", "Japanese", "drama film"),
-                // two films of one name: the ratings tell which is meant
-                (12, "Silent Dunes", "1971", "film", "Italy", "Italian", "western"),
-                (13, "Silent Dunes", "1994", "film", "France", "French", "comedy film"),
-                (14, "Quiet Harbour", "2019", "television series", "Spain", "Spanish", "drama television series"),
+    g.asked.push(what.clone());
+    if what == "sparql" {
+        g.questions.push(decode(&String::from_utf8_lossy(&body)));
+    }
+    while g.hold {
+        drop(g);
+        std::thread::sleep(Duration::from_millis(5));
+        g = st.lock().unwrap();
+    }
+    let row = |f: &str, p: &str, vs: &str| format!(r#"{{"f":{{"value":"http://www.wikidata.org/entity/{f}"}},"p":{{"value":"{p}"}},"vs":{{"value":"{vs}"}}}}"#);
+    let (status, answer): (&str, Vec<u8>) = match what.as_str() {
+        "sparql" => {
+            let rows = [
+                row("Q16", "name", "Brand New Day"), row("Q16", "imdb", "tt0000016"), row("Q16", "year", "2026"), row("Q16", "kind", "Q1"), row("Q16", "country", "Q2"), row("Q16", "genre", "Q3"),
+                row("Q1", "label", "film"), row("Q2", "label", "Egypt"), row("Q3", "label", "comedy film"),
             ];
-            let lines: Vec<String> = titles.iter().flat_map(wikidata_lines).collect();
-            ("200 OK", format!(r#"{{"results":{{"bindings":[{}]}}}}"#, lines.join(",")).into_bytes())
+            ("200 OK", format!(r#"{{"results":{{"bindings":[{}]}}}}"#, rows.join(",")).into_bytes())
         }
-    } else if first.starts_with("GET /ratings.tsv.gz") {
-        g.ratings += 1;
-        let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-        z.write_all(b"tconst\taverageRating\tnumVotes\ntt0000011\t7.5\t1200\ntt0000012\t6.1\t300\ntt0000013\t8.2\t50000\n").unwrap();
-        ("200 OK", z.finish().unwrap())
-    } else {
-        ("404 Not Found", vec![])
+        "ratings.tsv.gz" => ("200 OK", gz("tconst\taverageRating\tnumVotes\ntt0000011\t7.5\t1200\ntt0000012\t6.1\t300\ntt0000013\t8.2\t50000\ntt0000015\t6.0\t40\ntt0000016\t7.1\t30000\n")),
+        _ => ("404 Not Found", vec![]),
     };
     drop(g);
     let mut w = s;
-    let _ = write!(w, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
+    let _ = write!(w, "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
     let _ = w.write_all(&answer);
 }

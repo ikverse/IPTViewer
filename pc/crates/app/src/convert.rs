@@ -179,6 +179,11 @@ pub fn convert(cat: &Catalog, fav_channels: &HashSet<String>, day: i64) -> Conve
     }
 }
 
+/// What is looked up about the titles, in their order, for `Controller::set_details`.
+pub fn details(list: &[iptviewer_core::Title]) -> Vec<(Tags, Option<iptviewer_core::ratings::Rating>)> {
+    list.iter().map(|t| (tags(&t.tags), t.imdb)).collect()
+}
+
 /// Grouping episodes by season and their names are core rules, shared with the TV.
 pub use iptviewer_core::rules::{episode_name, seasons};
 

@@ -1,103 +1,202 @@
-// Missing years, countries, languages and genres, looked up by name on Wikidata, and IMDb's
-// ratings, in the background, as the PC does it (pc/crates/app/src/details.rs). The brain says
-// what to ask, reads the answers and fills the catalogue in when it is loaded or refreshed, so
-// the screens never change while they are being used; this asks and saves.
+// Missing years, countries, languages and genres, and IMDb's ratings, in the background, as
+// the PC does it (pc/crates/app/src/details.rs). Two files with the details of every movie and
+// series known to free sources are packed inside the app (titles/) and looked through by the
+// brain. Only about titles the provider added after they were made are Wikidata and TVmaze
+// asked, by name. IMDb's ratings file is downloaded from IMDb and not kept. What was found is
+// kept once for all providers (in the app's storage).
 //
-// 100 titles a question, one question at a time, 5 seconds apart, saved after each one (per
-// provider, in the app's storage). Nothing is asked while a stream plays or the TV has no
-// connection; after a failure it waits 10 minutes. IMDb's ratings file is read in small pieces
-// and never kept, once every title was asked about and then once a week.
+// The files are read in small pieces, so the brain stays free for the screens. Nothing is
+// read, asked or downloaded while a stream plays or the TV has no connection; after a failure
+// it waits 10 minutes, then longer. The IMDb badges appear on the tiles as they are; the rest
+// goes into the lists when another screen is opened (`app.newDetails`), so no list moves.
 
-import type { Brain } from "../contract/brain";
+import type { Brain, DetailsQuestion } from "../contract/brain";
 import type { Platform as TvPlatform } from "../contract/platform";
 import { app } from "../ui/app.ts";
+import { lateBadges } from "../ui/components/tiles.ts";
 import { nowSecs, type Account } from "./account";
 
-const PAUSE_MS = 5000;
+/** After the app opened or a catalogue arrived: Home first. */
+const FIRST_MS = 5000;
 const RETRY_MS = 600000;
-const ASK_MS = 70000;
-const RATINGS_MS = 180000;
-/** A piece of the ratings file: a few milliseconds of the brain's time. */
-const PIECE = 65536;
+const RETRY_MOST_MS = 6 * 3600000;
+const LOOK_AGAIN_MS = 3600000;
+const ASK_MS = 90000;
+/** a slow line may need long for IMDb's file */
+const FILE_MS = 1800000;
+/** A piece of a file: a few milliseconds of the brain's time. */
+const PIECE = 16384;
+
+/** The packed files, beside the page. */
+const PACKED = "titles/";
+
+/** What the device knows, for all its providers (account.ts gives it to the brain). */
+export const DETAILS_KEY = "details";
 
 export class Details {
-  /** the catalogue everything was asked about */
-  private done: unknown = null;
+  private doing: "" | "reading" | "failed" = "";
+  /** the packed files.json; "" when this build has none: nothing is looked up */
+  private list = "";
+  private running = false;
+  private listeners: (() => void)[] = [];
 
-  /** `test`: a made-up server instead of the real services, without their waiting times. */
+  /** `test`: the address of a made-up `files.json` instead of the packed one, with the files,
+   *  IMDb's and the services beside it, and no waiting. */
   constructor(private readonly core: Brain, private readonly tv: TvPlatform, private readonly account: Account, private readonly test: string | null) {}
+
+  /** Settings › About: the words for the details and for the ratings (null: not looked up here). */
+  lines(): Promise<[string, string] | null> {
+    if (!this.running || !this.account.summary) return Promise.resolve(null);
+    return this.core.detailsLines(this.doing);
+  }
+
+  /** Told when `lines` changed. */
+  onLines(fn: () => void): void {
+    this.listeners.push(fn);
+  }
+
+  private set(doing: "" | "reading" | "failed"): void {
+    this.doing = doing;
+    this.listeners.forEach((f) => f());
+  }
 
   /** Runs for as long as the app does. */
   async start(): Promise<void> {
-    let wait = this.pause();
-    for (;;) {
-      await sleep(wait);
-      wait = this.pause();
-      if (this.busy() || !this.account.current || !this.account.summary || this.account.summary === this.done) continue;
+    const first = this.test ? 200 : RETRY_MS;
+    while (!this.list) {
       try {
-        await this.step(this.account.current);
+        this.list = new TextDecoder().decode(await own(this.beside("files.json")));
+        this.running = true;
       } catch {
-        wait = this.test ? 200 : RETRY_MS;
+        if (!this.test) return;
+        this.running = true;
+        this.set("failed");
+        await sleep(first);
+      }
+    }
+    let retry = first, next = 0;
+    let seen: unknown = null;
+    for (;;) {
+      await sleep(this.test ? 50 : 1000);
+      const catalogue = this.account.summary;
+      if (!catalogue || !this.account.current) continue;
+      if (catalogue !== seen) {
+        seen = catalogue;
+        next = this.test ? 0 : Date.now() + FIRST_MS;
+      }
+      if (Date.now() < next || this.busy()) continue;
+      try {
+        // more may be due at once: the questions come after the first look through the files
+        while (await this.core.detailsDue(this.list, nowSecs(), true)) {
+          if (this.account.summary !== catalogue || this.busy()) break;
+          await this.read();
+        }
+        retry = first;
+        next = this.busy() ? 0 : Date.now() + LOOK_AGAIN_MS;
+      } catch (e) {
+        console.warn("Details: " + (e && (e as Error).message));
+        await this.core.detailsStop().catch(() => undefined);
+        this.set("failed");
+        next = Date.now() + retry;
+        retry = Math.min(retry * 2, RETRY_MOST_MS);
       }
     }
   }
 
-  private pause(): number {
-    return this.test ? 20 : PAUSE_MS;
+  private playing(): boolean {
+    return !!app.cur && app.cur.name === "player";
   }
 
   private busy(): boolean {
-    return (!!app.cur && app.cur.name === "player") || !this.tv.network.online();
+    return this.playing() || !this.tv.network.online();
   }
 
-  /** One question, or the ratings when no question is left. */
-  private async step(id: string): Promise<void> {
-    const catalogue = this.account.summary;
-    const q = await this.core.detailsNext(nowSecs());
-    if (id !== this.account.current) return;
-    if (!q) {
-      if (await this.ratings(id)) this.done = catalogue;
-      return;
+  private beside(name: string): string {
+    return this.test ? this.test.replace(/[^/]*$/, name) : PACKED + name;
+  }
+
+  /** Reads what is due and takes it in. */
+  private async read(): Promise<void> {
+    this.set("reading");
+    const plan = await this.core.detailsBegin(this.list, nowSecs(), true);
+    for (const name of plan.files) await this.give(name, await own(this.beside(name + ".gz")));
+    for (let q = await this.core.detailsQuestion(); q; q = await this.core.detailsQuestion()) {
+      if (!this.test) await sleep(q.pause * 1000);
+      while (this.busy()) await sleep(1000);
+      await this.core.detailsAnswer(await this.ask(q));
     }
-    const a = await this.tv.network.send("POST", this.test ? this.test + "/sparql" : q.url, "query=" + encodeURIComponent(q.query), {
-      timeoutMs: ASK_MS,
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/sparql-results+json" },
-    });
-    if (id !== this.account.current) return;
-    if (a.status !== 200 || !(await this.core.detailsFromAnswer(a.body, nowSecs()))) {
-      if (id === this.account.current) throw new Error("no answer");
-      return;
+    if (plan.ratings) {
+      try {
+        await this.give("ratings", await this.download(this.test ? this.beside("ratings.tsv.gz") : plan.ratings));
+      } catch (e) {
+        // the details are taken in without the ratings, which are tried again
+        console.warn("IMDb's ratings: " + (e && (e as Error).message));
+      }
     }
-    await this.save(id);
+    const changed = await this.core.detailsEnd(nowSecs());
+    await this.tv.storage.saveApp(DETAILS_KEY, await this.core.detailsText()).catch(() => undefined);
+    this.set("");
+    if (!changed) return;
+    lateBadges();
+    app.newDetails(() => this.core.detailsFill());
   }
 
-  /** Reads IMDb's file when it is due. False when a stream started: again after it. */
-  private async ratings(id: string): Promise<boolean> {
-    const url = await this.core.ratingsWanted(nowSecs());
-    if (!url) return true;
-    const file = await this.tv.network.getBytes(this.test ? this.test + "/ratings.tsv.gz" : url, { timeoutMs: RATINGS_MS });
-    for (let i = 0; i < file.length; i += PIECE) {
-      if (this.busy() || id !== this.account.current) return false;
-      await this.core.readRatings(file.slice(i, i + PIECE));
+  private async give(name: string, bytes: Uint8Array): Promise<void> {
+    await this.core.detailsOpen(name);
+    for (let i = 0; i < bytes.length; i += PIECE) {
+      while (this.playing()) await sleep(1000);
+      await this.core.readPiece(bytes.slice(i, i + PIECE));
     }
-    if (id !== this.account.current) return false;
-    await this.core.endRatings(nowSecs());
-    await this.save(id);
-    return true;
+    await this.core.detailsClose();
   }
 
-  private async save(id: string): Promise<void> {
-    const text = await this.core.detailsText();
-    if (id === this.account.current) await this.tv.storage.saveApp(detailsKey(id), text).catch(() => undefined);
+  /** The answer's text; null when the service could not be reached. */
+  private async ask(q: DetailsQuestion): Promise<string | null> {
+    const url = this.test ? this.beside(q.url.split("/").slice(3).join("/")) : q.url;
+    try {
+      if (!q.query) return await this.tv.network.getText(url, { timeoutMs: ASK_MS });
+      const a = await this.tv.network.send("POST", url, "query=" + encodeURIComponent(q.query), {
+        timeoutMs: ASK_MS,
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/sparql-results+json" },
+      });
+      return a.status === 200 ? a.body : null;
+    } catch {
+      return null;
+    }
   }
 
-  /** A provider was removed: what was looked up for it goes too. */
-  forget(id: string): Promise<void> {
-    return this.tv.storage.removeApp(detailsKey(id)).catch(() => undefined);
+  /** A stream that starts meanwhile has the line to itself: the download begins again after it. */
+  private async download(url: string): Promise<Uint8Array> {
+    for (;;) {
+      while (this.busy()) await sleep(1000);
+      const stop = new AbortController();
+      let stopped = false;
+      const watch = setInterval(() => {
+        if (!this.playing()) return;
+        stopped = true;
+        stop.abort();
+      }, 500);
+      try {
+        return await this.tv.network.getBytes(url, { timeoutMs: FILE_MS, signal: stop.signal });
+      } catch (e) {
+        if (!stopped) throw e;
+      } finally {
+        clearInterval(watch);
+      }
+    }
   }
 }
 
-/** Where a provider's lookups are kept (account.ts gives them to the brain on opening). */
-export const detailsKey = (id: string): string => "details." + id;
+/** A file of the app itself. An old-style request: LG TVs refuse `fetch` for one. */
+const own = (path: string): Promise<Uint8Array> =>
+  new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("GET", path);
+    x.responseType = "arraybuffer";
+    // a file inside the app answers with status 0
+    x.onload = () => (x.response && (x.response as ArrayBuffer).byteLength && (x.status === 200 || x.status === 0) ? resolve(new Uint8Array(x.response as ArrayBuffer)) : reject(new Error(path + " is not there")));
+    x.onerror = () => reject(new Error(path + " could not be read"));
+    x.send();
+  });
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

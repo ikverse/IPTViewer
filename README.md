@@ -62,8 +62,11 @@ The apps are installed directly. They are not in any app store.
   comes in several versions (4K, FHD, HD, SD).
 - Movies and Series grids with **eight filters read from the provider's own names**:
   language, country, genre, year, quality, dubbed or subtitled and more.
-- Missing years, countries, languages and genres are looked up in the background, by name, on
-  Wikidata, and never while something plays.
+- **IMDb ratings** on every movie and series tile.
+- Missing years, countries, languages and genres are filled in from Wikidata and TVmaze, also
+  when the provider spells a title a little differently. A database of 650,000 titles is packed
+  inside the app; only about titles newer than it are the two services asked, never while
+  something plays.
 - Copies of the same title are merged into one entry; every version stays one click away.
 - Detail pages with seasons and episodes, and posters from the provider, TVmaze or
   Wikipedia (no API keys needed).
@@ -101,9 +104,10 @@ The apps are installed directly. They are not in any app store.
   an LG TV it stays in the app's own storage on the TV. It is **never synced** and never written
   into a log or an error message.
 - There are no ads, no analytics and no tracking.
-- Posters, missing details and the match schedule come from free public services that need no
-  key. To look a title up, the app sends its name to them (TVmaze, Wikipedia, Wikidata), never
-  your login or your provider's address.
+- Posters, missing details, ratings and the match schedule come from free public services that
+  need no key. Details and ratings are looked up on the device. To find a missing poster, or the
+  details of a title newer than the app's database, the app sends the title's name to TVmaze,
+  Wikipedia or Wikidata, never your login or your provider's address.
 
 ## Screenshots
 
@@ -146,9 +150,11 @@ The design, the feature list and the notes on each part are in [`docs/`](docs):
 
 ---
 
-Missing details come from [Wikidata](https://www.wikidata.org) (CC0). Information courtesy of
-IMDb (https://www.imdb.com). Used with permission. Each device downloads IMDb's ratings file
-from IMDb itself, for personal and non-commercial use; the app does not contain or pass it on.
+Missing details come from [Wikidata](https://www.wikidata.org) (CC0) and
+[TVmaze](https://www.tvmaze.com) (CC BY-SA 4.0; the file of its titles inside the app is under
+the same licence, see [THIRD-PARTY.md](THIRD-PARTY.md)). Information courtesy of IMDb (https://www.imdb.com). Used with permission. Each device
+downloads IMDb's ratings file from IMDb itself, for personal and non-commercial use; the app does
+not contain or pass it on.
 
 IPTViewer is a personal project, made for one family's screens and shared as it is. The PC
 app carries libmpv and FFmpeg: see [THIRD-PARTY.md](THIRD-PARTY.md) for their licences and

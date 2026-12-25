@@ -55,12 +55,14 @@ private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) {
 fun LibraryScreen(app: AppState, listName: String) {
     val fs = app.filters.getValue(listName)
     val chosen = fs.chosen
-    val filters by produceState(emptyList<FilterInfo>(), listName, chosen) {
+    val filters by produceState(emptyList<FilterInfo>(), listName, chosen, app.detailsIn) {
         value = runCatching { app.brain.filters(listName, chosen) }.getOrDefault(emptyList())
         fs.keepOnly(value.map { it.facet })
     }
     val values by produceState(emptyList<FacetValue>(), listName, fs.open, chosen) {
         val f = fs.open
+        // without a filter the list stays the same, so it is not loaded again
+        if (f != null) app.takeDetails(again = chosen.isNotEmpty())
         value = if (f == null) emptyList() else runCatching { app.brain.filterValues(listName, f, chosen) }.getOrDefault(emptyList())
     }
     val all by produceState(-1, listName, app.changes) {

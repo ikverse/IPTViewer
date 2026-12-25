@@ -22,3 +22,9 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 default = ["storage", "network"]
 storage = ["dep:rusqlite"]
 network = ["dep:ureq"]
+
+# makes the title database packed into every app
+[[example]]
+name = "details-files"
+path = "../tools/details-files.rs"
+required-features = ["network"]

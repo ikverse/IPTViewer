@@ -58,43 +58,45 @@ pub fn imdb_number(id: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// Reads the ratings file in pieces and keeps the wanted titles.
-pub struct RatingsReader {
+/// Unpacks a gzip of text lines, taken in pieces of any size, with 32 KB of memory.
+pub(crate) struct Lines {
     state: Box<InflateState>,
     /// the start of the file, kept until the gzip header is complete
     head: Option<Vec<u8>>,
     /// the line being read (it can span two pieces)
     line: Vec<u8>,
-    /// the wanted IMDb numbers, sorted
-    wanted: Vec<u32>,
-    found: Vec<(u32, Rating)>,
     ended: bool,
 }
 
-impl RatingsReader {
-    pub fn new(mut wanted: Vec<u32>) -> RatingsReader {
-        wanted.sort_unstable();
-        wanted.dedup();
-        RatingsReader { state: InflateState::new_boxed(DataFormat::Raw), head: Some(vec![]), line: Vec::with_capacity(64), wanted, found: vec![], ended: false }
+impl Lines {
+    pub(crate) fn new() -> Lines {
+        Lines { state: InflateState::new_boxed(DataFormat::Raw), head: Some(vec![]), line: Vec::with_capacity(256), ended: false }
     }
 
-    /// The next piece of the file, of any size.
-    pub fn feed(&mut self, piece: &[u8]) -> Result<(), Error> {
+    /// The next piece of the file; `each` gets every line that is complete.
+    pub(crate) fn feed(&mut self, piece: &[u8], each: &mut impl FnMut(&[u8])) -> Result<(), Error> {
         if let Some(head) = &mut self.head {
             head.extend_from_slice(piece);
             let Some(n) = header_len(head)? else { return Ok(()) };
             let head = self.head.take().unwrap_or_default();
-            return self.unpack(&head[n..]);
+            return self.unpack(&head[n..], each);
         }
-        self.unpack(piece)
+        self.unpack(piece, each)
     }
 
-    fn unpack(&mut self, mut piece: &[u8]) -> Result<(), Error> {
+    fn unpack(&mut self, mut piece: &[u8], each: &mut impl FnMut(&[u8])) -> Result<(), Error> {
         let mut out = [0u8; 16 * 1024];
         while !self.ended {
             let r = inflate(&mut self.state, piece, &mut out, MZFlush::None);
             piece = &piece[r.bytes_consumed..];
-            self.lines(&out[..r.bytes_written]);
+            let mut rest = &out[..r.bytes_written];
+            while let Some(i) = rest.iter().position(|b| *b == b'\n') {
+                self.line.extend_from_slice(&rest[..i]);
+                each(&self.line);
+                self.line.clear();
+                rest = &rest[i + 1..];
+            }
+            self.line.extend_from_slice(rest);
             match r.status {
                 Ok(MZStatus::StreamEnd) => self.ended = true,
                 // nothing more to do until the next piece
@@ -107,23 +109,37 @@ impl RatingsReader {
         Ok(())
     }
 
-    fn lines(&mut self, text: &[u8]) {
-        let mut rest = text;
-        while let Some(i) = rest.iter().position(|b| *b == b'\n') {
-            self.line.extend_from_slice(&rest[..i]);
-            if let Some((n, r)) = read_line(&self.line, &self.wanted) {
-                self.found.push((n, r));
-            }
-            self.line.clear();
-            rest = &rest[i + 1..];
-        }
-        self.line.extend_from_slice(rest);
+    /// Whether the whole file was read: false when it was cut short.
+    pub(crate) fn ended(&self) -> bool {
+        self.ended
+    }
+}
+
+/// Reads the ratings file in pieces and keeps the wanted titles.
+pub struct RatingsReader {
+    lines: Lines,
+    /// the wanted IMDb numbers, sorted
+    wanted: Vec<u32>,
+    found: Vec<(u32, Rating)>,
+}
+
+impl RatingsReader {
+    pub fn new(mut wanted: Vec<u32>) -> RatingsReader {
+        wanted.sort_unstable();
+        wanted.dedup();
+        RatingsReader { lines: Lines::new(), wanted, found: vec![] }
+    }
+
+    /// The next piece of the file, of any size.
+    pub fn feed(&mut self, piece: &[u8]) -> Result<(), Error> {
+        let (wanted, found) = (&self.wanted, &mut self.found);
+        self.lines.feed(piece, &mut |line| found.extend(read_line(line, wanted)))
     }
 
     /// The ratings found, sorted by IMDb number. An error when the file was cut short: the
     /// ratings saved before are then kept.
     pub fn finish(mut self) -> Result<Vec<(u32, Rating)>, Error> {
-        if !self.ended {
+        if !self.lines.ended() {
             return Err(broken());
         }
         self.found.sort_unstable_by_key(|f| f.0);
@@ -132,7 +148,7 @@ impl RatingsReader {
 }
 
 fn broken() -> Error {
-    Error::Parse("the ratings file is damaged or incomplete".into())
+    Error::Parse("the file is damaged or incomplete".into())
 }
 
 /// "tt0068646\t9.2\t2100000", when it is one of the wanted.

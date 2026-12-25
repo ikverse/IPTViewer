@@ -16,6 +16,19 @@ first time the app starts. IPTViewer loads it at run time and does not change it
 To use a different libmpv, set `MPV_DLL_PATH` to its file or folder before starting the app,
 or build the PC app with `IPTVIEWER_MPV_DLL` pointing at it.
 
+## In every app: the title database
+
+Every app carries a database of film and series names with their years, countries, languages
+and genres, in two separate files:
+
+| File | From | Licence |
+|---|---|---|
+| `wikidata.gz` | [Wikidata](https://www.wikidata.org) | Public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)) |
+| `tvmaze.gz` | [TVmaze.com](https://www.tvmaze.com) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changed: only names, numbers, years, countries, languages and genres are kept, with the country, language and genre words brought to IPTViewer's own list. This file may be passed on under the same licence. |
+
+`tools/details-files.rs` makes both. IMDb's ratings are not in any app: each device downloads
+them from IMDb.
+
 ## Other parts
 
 The Rust, Kotlin and TypeScript libraries each app is built with are listed in their own

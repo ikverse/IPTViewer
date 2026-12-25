@@ -22,10 +22,12 @@
 mod js;
 
 pub mod art;
+pub mod ask;
 pub mod backup;
 pub mod catalogue;
 pub mod cloud;
 pub mod details;
+pub mod files;
 pub mod labels;
 pub mod learn;
 pub mod library;

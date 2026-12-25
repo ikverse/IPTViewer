@@ -38,3 +38,5 @@ android/**/*.so
 android/.idea/
 *.iml
 captures/
+# the title database packed into every app (made by tools/details-files.rs, 18 MB)
+title-database/

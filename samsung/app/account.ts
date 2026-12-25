@@ -13,7 +13,7 @@ import type { Platform as TvPlatform } from "../contract/platform";
 import type { Provider, ProviderForm, SyncEnd, SyncStep } from "../ui/services.ts";
 import { app, toast } from "../ui/app.ts";
 import type { ScreenPlatform } from "./platform";
-import { detailsKey } from "./details";
+import { DETAILS_KEY } from "./details";
 import { Providers } from "./providers";
 import { asBytes } from "./saving";
 
@@ -84,6 +84,7 @@ export class Account {
   onEdited: () => void = () => undefined;
   /** a provider was opened: its lists from the IPTViewer account */
   onOpened: () => void = () => undefined;
+  private knowsDetails = false;
 
   constructor(
     private readonly brain: Brain,
@@ -143,8 +144,11 @@ export class Account {
       const lib = await this.tv.storage.load(id, "watchState");
       if (mine !== this.openNo) return "home";
       await this.brain.loadLibrary(asBytes(lib));
-      // before the catalogue, which it fills in
-      await this.brain.loadDetails((await this.tv.storage.loadApp(detailsKey(id)).catch(() => undefined)) || null);
+      // before the first catalogue, which it fills in; the same for every provider
+      if (!this.knowsDetails) {
+        this.knowsDetails = true;
+        await this.brain.loadDetails((await this.tv.storage.loadApp(DETAILS_KEY).catch(() => undefined)) || null);
+      }
       if (mine !== this.openNo) return "home";
       const bytes = await this.tv.storage.load(id, "catalogue");
       if (mine !== this.openNo) return "home";

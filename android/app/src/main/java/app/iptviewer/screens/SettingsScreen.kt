@@ -189,7 +189,8 @@ fun SettingsScreen(app: AppState) {
     var version by remember { mutableIntStateOf(0) }
     // a sync started or ended, or the account changed: the rows follow
     val accountVersion by app.services.accountVersion.collectAsState()
-    val info by produceState<SettingsInfo?>(null, version, app.changes, accountVersion) { value = runCatching { app.services.settingsInfo() }.getOrNull() }
+    val detailsVersion by app.services.detailsVersion.collectAsState()
+    val info by produceState<SettingsInfo?>(null, version, app.changes, accountVersion, detailsVersion) { value = runCatching { app.services.settingsInfo() }.getOrNull() }
     val settings by produceState(emptyList<Setting>(), version, app.changes) { value = runCatching { app.brain.settings() }.getOrDefault(emptyList()) }
     var confirm by remember { mutableStateOf("") }
     var importLines by remember { mutableStateOf<List<String>?>(null) }
@@ -317,7 +318,11 @@ fun SettingsScreen(app: AppState) {
                     if (ready != null) press(SIcon.Refresh, "Install update", "Version $ready is ready") { u.press(app::showToast) }
                     else press(SIcon.Refresh, "Check for updates", update.line) { u.press(app::showToast) }
                 }
-                info("Series posters from TVmaze.com (CC BY-SA)")
+                info?.details?.takeIf { it.size == 2 }?.let { (known, rated) ->
+                    info("Movie and series details", known)
+                    info("IMDb ratings", rated)
+                }
+                info("Series posters and details from TVmaze.com (CC BY-SA)")
                 // the words IMDb asks for (its ratings, and which of two titles is meant): two
                 // rows, as one would be cut short
                 info("Information courtesy of IMDb (https://www.imdb.com).")

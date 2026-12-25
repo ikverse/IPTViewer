@@ -630,12 +630,19 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
     // ------------------------------------------------------------------ details: nothing is looked up
 
     override suspend fun loadDetails(text: String?) = Unit
-    override suspend fun detailsNext(now: Seconds): DetailsQuestion? = null
-    override suspend fun detailsFromAnswer(text: String, now: Seconds): Boolean = false
     override suspend fun detailsText(): String = ""
-    override suspend fun ratingsWanted(now: Seconds): String? = null
-    override suspend fun readRatings(piece: ByteArray) = Unit
-    override suspend fun endRatings(now: Seconds): Int = 0
+    override suspend fun detailsDue(list: String, now: Seconds, slow: Boolean): Boolean = false
+    override suspend fun detailsBegin(list: String, now: Seconds, slow: Boolean): DetailsPlan = DetailsPlan(emptyList())
+    override suspend fun detailsQuestion(): DetailsQuestion? = null
+    override suspend fun detailsAnswer(answer: String?) = Unit
+    override suspend fun detailsOpen(name: String) = Unit
+    override suspend fun readPiece(piece: ByteArray) = Unit
+    override suspend fun detailsClose() = Unit
+    override suspend fun detailsEnd(now: Seconds): Boolean = false
+    override suspend fun detailsStop() = Unit
+    override suspend fun detailsFill() = Unit
+    override suspend fun detailsLines(doing: String): List<String> = emptyList()
+    override suspend fun badges(ids: List<Id>): List<List<String>> = ids.map { listOf("", "") }
 
     // ------------------------------------------------------------------ settings
 

@@ -448,11 +448,22 @@ export interface PosterLookup {
 // Missing details
 // ---------------------------------------------------------------------------------------
 
-/** One question to Wikidata about up to 100 titles: a POST with the form field `query`,
- *  asking for JSON. It holds only the titles' names. */
+/** What to read: the names of the packed files with details of every movie and series known to
+ *  free sources (none when no title is looked up), then, after the questions, IMDb's ratings
+ *  file (its address), given to the brain as "ratings". */
+export interface DetailsPlan {
+  files: string[];
+  ratings: string | null;
+}
+
+/** A question to Wikidata or TVmaze, about titles the provider added after the packed files
+ *  were made. */
 export interface DetailsQuestion {
   url: string;
-  query: string;
+  /** given: sent as the form field `query` (POST), asking for application/sparql-results+json */
+  query: string | null;
+  /** seconds to leave the service alone before it */
+  pause: number;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -724,21 +735,39 @@ export interface Brain {
 
   // ----- Missing years, countries, languages and genres, and IMDb ratings -----
 
-  /** Give the brain what was looked up for the provider being opened (null: nothing yet),
-   *  before its catalogue: loading or building a catalogue fills it in. */
+  /** Give the brain what was looked up on this device (null: nothing yet), for all providers:
+   *  once, before the first catalogue. Loading or building a catalogue fills it in. */
   loadDetails(text: string | null): Promise<void>;
-  /** The next question about the open catalogue; null when every title was asked about. */
-  detailsNext(now: Seconds): Promise<DetailsQuestion | null>;
-  /** Its answer. False when it could not be read: ask again later. */
-  detailsFromAnswer(text: string, now: Seconds): Promise<boolean>;
   /** What was looked up so far, to save (for `loadDetails`). */
   detailsText(): Promise<string>;
-  /** The address of IMDb's ratings file when it is time to read it (once a week), else null. */
-  ratingsWanted(now: Seconds): Promise<string | null>;
-  /** The file's next piece (64 KB keeps the brain free for other calls). Rejects with "parse". */
-  readRatings(piece: Uint8Array): Promise<void>;
-  /** The whole file was read: how many ratings were found. Rejects with "parse" when it was cut short. */
-  endRatings(now: Seconds): Promise<number>;
+  /** Whether something is to be looked up now: new titles, a new version's files, or the weekly
+   *  ratings. `list`: the packed files.json. `slow`: a TV, which reads the packed files at most
+   *  once a day for a few new titles and does not keep IMDb's file. */
+  detailsDue(list: string, now: Seconds, slow: boolean): Promise<boolean>;
+  /** What to read. Each file is given with `detailsOpen`, `readPiece` until its end, and
+   *  `detailsClose`. Rejects with "parse". */
+  detailsBegin(list: string, now: Seconds, slow: boolean): Promise<DetailsPlan>;
+  /** After the files: the next question to send, null when there is none (any more). */
+  detailsQuestion(): Promise<DetailsQuestion | null>;
+  /** The answer to it; null: the service could not be reached (asked again an hour later). */
+  detailsAnswer(answer: string | null): Promise<void>;
+  detailsOpen(name: string): Promise<void>;
+  /** The open file's next piece (small ones keep the brain free for other calls). */
+  readPiece(piece: Uint8Array): Promise<void>;
+  /** Rejects with "parse" when the file was damaged or cut short: nothing of it is used. */
+  detailsClose(): Promise<void>;
+  /** Every details file was read ("ratings" may be missing). True when something new is known:
+   *  tiles have their IMDb badge from now on, the lists stay as they are until `detailsFill`. */
+  detailsEnd(now: Seconds): Promise<boolean>;
+  /** Forget what was being read. */
+  detailsStop(): Promise<void>;
+  /** Put what is new into the open catalogue: filters, details pages, Home's rows. Every id
+   *  stays the same title. */
+  detailsFill(): Promise<void>;
+  /** Settings › About: the words after "Movie and series details" and after "IMDb ratings". */
+  detailsLines(doing: "" | "reading" | "failed"): Promise<[string, string]>;
+  /** The IMDb badge of each title, ["8.8", "2.1M"] (["", ""] when it has none). */
+  badges(ids: Id[]): Promise<[string, string][]>;
 
   // ----- Live TV › Matches -----
 

@@ -91,7 +91,10 @@ The APK is in `app/build/outputs/apk/release/`.
 
 1. Raise `versionName` in `app/build.gradle.kts` (`versionCode` follows from it). Only the
    Android version: the PC and the TV have their own.
-2. Build the release APK as above (debug builds never look for updates).
-3. Make a GitHub release tagged `android-vX.Y.Z` with the APK attached as
+2. The build packs the title database already in `title-database/`, however old, and stops
+   only when there is none. Rebuild it only when wanted, from `core/`:
+   `cargo run --release --example details-files` (about six minutes).
+3. Build the release APK as above (debug builds never look for updates).
+4. Make a GitHub release tagged `android-vX.Y.Z` with the APK attached as
    `IPTViewer-Android.apk`. The installed apps find it within a day. More detail:
 [android-google-tv.md](../docs/android-google-tv.md).

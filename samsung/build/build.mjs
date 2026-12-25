@@ -13,6 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkNoPrivateData, listFiles } from "./private-data.mjs";
+import { packTitles } from "./titles.mjs";
 
 const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = resolve(SAMSUNG, "..");
@@ -122,6 +123,7 @@ if (existsSync(appHtml)) {
 
 copyFileSync(join(SAMSUNG, "config.xml"), join(DIST, "config.xml"));
 copyFileSync(join(PROJECT, "brand", "icon.png"), join(DIST, "icon.png"));
+packTitles(DIST, PROJECT);
 
 checkNoPrivateData(DIST, PROJECT, SAMSUNG);
 

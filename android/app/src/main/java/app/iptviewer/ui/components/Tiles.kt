@@ -141,13 +141,14 @@ fun PosterTile(
     onHeart: (() -> Unit)? = null,
 ) {
     val touch = touchMode()
+    val (imdb, votes) = badgeOf(tile.id, tile.imdb, tile.votes)
     Pressable(onClick = onClick, onLongClick = onLongClick, modifier = modifier, look = FocusLook.Tile, shape = RoundedCornerShape(9.dp)) { look ->
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 3.dp, 3.dp, 9.dp)
-            Art(tile.colour, tile.title, picture, art, showTitle = tile.imdb.isEmpty()) {
-                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, Type.ArtTitle, 10.dp, 28.dp)
-                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(4.dp))
+            Art(tile.colour, tile.title, picture, art, showTitle = imdb.isEmpty()) {
+                if (imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, Type.ArtTitle, 10.dp, 28.dp)
+                ImdbBadge(imdb, votes, Modifier.align(Alignment.BottomStart).padding(4.dp))
                 if (onHeart != null && tileButtonsShown(touch, look.focused)) HeartButton(tile.listed, onHeart, Modifier.align(Alignment.TopEnd))
                 else if (tile.listed) HeartBadge(Modifier.align(Alignment.TopEnd))
             }
@@ -177,14 +178,15 @@ fun WideTile(
     live: Boolean = false,
 ) {
     val touch = touchMode()
+    val (imdb, votes) = badgeOf(tile.id, tile.imdb, tile.votes)
     Pressable(onClick = onClick, onLongClick = onLongClick, modifier = modifier.width(WideWidth), look = FocusLook.Tile, shape = RoundedCornerShape(9.dp)) { look ->
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().height(108.dp)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 3.dp, 3.dp, 9.dp)
             val lettering = Type.ArtTitle.copy(fontSize = Type.Row.fontSize, lineHeight = Type.Row.lineHeight)
-            Art(tile.colour, tile.title, picture, art, titleStyle = lettering, showTitle = tile.imdb.isEmpty()) {
-                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 10.dp, 32.dp)
-                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 8.dp))
+            Art(tile.colour, tile.title, picture, art, titleStyle = lettering, showTitle = imdb.isEmpty()) {
+                if (imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 10.dp, 32.dp)
+                ImdbBadge(imdb, votes, Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 8.dp))
                 if (!live) ProgressBar(tile.pct, Modifier.align(Alignment.BottomStart), height = 3.dp, track = Color(0x73000000), shape = RoundedCornerShape(0.dp))
                 if (onHeart != null && onRemove != null && tileButtonsShown(touch, look.focused)) {
                     // the heart, then the X in the corner (it asks first)

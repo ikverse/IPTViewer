@@ -67,9 +67,11 @@ impl Paths {
     pub fn art_of(&self, key: &str) -> PathBuf {
         self.art().join(format!("{:016x}.img", fnv(key)))
     }
-    /// Years, countries, languages, genres and ratings looked up for the provider's titles
+    /// Years, countries, languages, genres and ratings, and the files they come from: one
+    /// folder for all providers, whichever provider's folder this is
     pub fn details(&self) -> PathBuf {
-        self.root.join("details.json")
+        let device = self.root.parent().filter(|p| p.file_name().is_some_and(|n| n == "providers")).and_then(Path::parent);
+        device.unwrap_or(&self.root).join("details")
     }
     /// Live TV › Matches: the saved schedule and found logos (the same for every provider)
     pub fn matches(&self) -> PathBuf {

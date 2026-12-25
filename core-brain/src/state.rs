@@ -15,10 +15,10 @@ use std::collections::{HashMap, HashSet};
 
 use iptviewer_core::art;
 use iptviewer_core::backup;
-use iptviewer_core::details;
+use iptviewer_core::files;
 use iptviewer_core::labels::{self, AccountOutcome};
 use iptviewer_core::matches;
-use iptviewer_core::ratings;
+use iptviewer_core::ratings::Rating;
 use iptviewer_core::rules;
 use iptviewer_core::xtream::{self, api_url, stream_url, LIST_ACTIONS};
 use iptviewer_core::{Catalog, Credentials, Episode, Facet, FavouriteKind, MemLibrary, NextEpisode, ProviderLists, SearchIndex, Title, WatchItem};
@@ -92,11 +92,12 @@ pub struct State {
     /// Live TV › Matches: the schedule, beIN's channels and the team logos found
     matches: matches::Store,
     pub matches_changed: bool,
-    /// the open provider's looked-up years, countries, languages, genres and ratings
-    details: details::Book,
-    /// the question being asked, and the ratings file being read
-    question: Option<details::Question>,
-    ratings: Option<ratings::RatingsReader>,
+    /// years, countries, languages, genres and ratings looked up, for all providers
+    details: files::Store,
+    /// the details files being read
+    job: Option<files::Job>,
+    /// `details` knows more than the open catalogue shows
+    unfilled: bool,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -219,7 +220,7 @@ impl State {
 
     fn tile(&self, series: bool, i: usize, t: &Title) -> Value {
         let id = if series { ids::series_id(i) } else { ids::movie_id(i) };
-        views::tile(id, t, series, self.in_list(series, t))
+        views::tile(id, t, series, self.in_list(series, t), self.rating(series, t))
     }
 
     /// A tile for a title the rules picked (they hand back references into the lists).
@@ -236,6 +237,7 @@ impl State {
 
     fn set_ready(&mut self, mut cat: Catalog) -> Value {
         self.details.fill(&mut cat);
+        self.unfilled = false;
         let places = Places::new(&cat);
         self.episodes.clear();
         self.pages.replace(None);
@@ -518,7 +520,7 @@ impl State {
             };
             let t = if series { &r.cat.series[i] } else { &r.cat.movies[i] };
             let listed = self.in_list(series, t);
-            let (rating, votes) = views::imdb(t);
+            let (rating, votes) = views::imdb(self.rating(series, t));
             out.push(json!({
                 "id": if series { ids::series_id(i) } else { ids::movie_id(i) },
                 "key": key,
@@ -997,54 +999,121 @@ impl State {
 
     // ------------------------------------------------------------------ details
 
+    /// What the device knows about titles, for all its providers. Given once, before the first
+    /// catalogue.
     pub fn load_details(&mut self, text: &str) {
-        self.question = None;
-        self.ratings = None;
+        self.job = None;
         // the ones before go first, so the new ones can use their memory
         self.details = Default::default();
-        self.details = details::Book::from_text(text);
+        self.details = files::Store::from_text(text);
     }
 
     pub fn details_text(&self) -> String {
         self.details.to_text()
     }
 
-    /// The next question about the open catalogue, null when there is none.
-    pub fn details_next(&mut self, now: i64) -> Out {
+    /// Whether something is to be looked up now. `list`: the packed `files.json`; `slow`: a TV.
+    pub fn details_due(&self, list: &str, now: i64, slow: bool) -> Out {
+        let r = self.ready()?;
+        Ok(json!(self.details.due(&r.cat, list, now, slow)))
+    }
+
+    /// What to read: `{files, ratings}`, the names of the packed files and, after them and the
+    /// questions, the address of IMDb's file or null.
+    pub fn details_begin(&mut self, list: &str, now: i64, slow: bool) -> Out {
+        self.job = None;
         let r = self.ready.as_ref().ok_or_else(no_catalogue)?;
-        self.question = self.details.next(&r.cat, now);
-        Ok(match &self.question {
-            Some(q) => json!({ "url": details::ENDPOINT, "query": q.query }),
-            None => Value::Null,
-        })
+        let job = self.details.begin(&r.cat, list, now, slow).map_err(|e| fail("parse", &e.to_string()))?;
+        let files: Vec<&str> = job.files().iter().map(|s| s.name()).collect();
+        let out = json!({ "files": files, "ratings": job.wants_ratings().then(files::Store::ratings_url) });
+        self.job = Some(job);
+        Ok(out)
     }
 
-    /// False when the answer could not be read: ask again later.
-    pub fn details_from_answer(&mut self, text: &str, now: i64) -> Out {
-        let Some(q) = self.question.take() else { return Ok(json!(false)) };
-        Ok(json!(self.details.read(&q, text, now)))
+    /// The next question to send, `{url, query, pause}`, or null.
+    pub fn details_question(&mut self) -> Out {
+        Ok(self.job()?.question().map_or(Value::Null, |q| json!({ "url": q.url, "query": q.query, "pause": q.pause })))
     }
 
-    /// Where IMDb's file is, when it is time to read it (null: not now).
-    pub fn ratings_wanted(&mut self, now: i64) -> Out {
-        self.ratings = self.details.ratings_wanted(now).map(ratings::RatingsReader::new);
-        Ok(if self.ratings.is_some() { json!(ratings::RATINGS_URL) } else { Value::Null })
+    /// Its answer; null when the service could not be reached.
+    pub fn details_answer(&mut self, answer: &Value) -> Out {
+        self.job()?.answer(answer.as_str());
+        Ok(Value::Null)
     }
 
-    pub fn read_ratings(&mut self, piece: &[u8]) -> Out {
-        let r = self.ratings.as_mut().ok_or_else(|| invalid("No ratings were asked for"))?;
-        if r.feed(piece).is_err() {
-            self.ratings = None;
-            return Err(fail("parse", "The ratings could not be read."));
+    fn job(&mut self) -> Result<&mut files::Job, Fail> {
+        self.job.as_mut().ok_or_else(|| invalid("No details are being read"))
+    }
+
+    pub fn details_open(&mut self, name: &str) -> Out {
+        let job = self.job.as_mut().ok_or_else(|| invalid("No details are being read"))?;
+        job.open(name, &self.details).map_err(|e| invalid(&e.to_string()))?;
+        Ok(Value::Null)
+    }
+
+    /// The open file's next piece.
+    pub fn read_piece(&mut self, piece: &[u8]) -> Out {
+        self.job()?.feed(piece).map_err(|_| fail("parse", "The file could not be read."))?;
+        Ok(Value::Null)
+    }
+
+    /// The open file's end: fails when it was damaged or cut short.
+    pub fn details_close(&mut self) -> Out {
+        self.job()?.close().map_err(|_| fail("parse", "The file could not be read."))?;
+        Ok(Value::Null)
+    }
+
+    /// Everything was read (IMDb's file may be missing: the details are then taken in without
+    /// it). True when something new is known: the badges show from now on, and the rest once
+    /// `details_fill` is called.
+    pub fn details_end(&mut self, now: i64) -> Out {
+        let job = self.job.take().ok_or_else(|| invalid("No details are being read"))?;
+        let changed = self.details.finish(job, now).map_err(|e| invalid(&e.to_string()))?;
+        self.unfilled |= changed && self.ready.is_some();
+        Ok(json!(changed))
+    }
+
+    pub fn details_stop(&mut self) -> Out {
+        self.job = None;
+        Ok(Value::Null)
+    }
+
+    /// Puts what `details_end` found into the open catalogue: filters, details and Home's rows
+    /// change, so the app calls it when no list is being looked at. Places and ids stay.
+    pub fn details_fill(&mut self) -> Out {
+        if std::mem::take(&mut self.unfilled) {
+            if let Some(r) = &mut self.ready {
+                self.details.fill(&mut r.cat);
+                self.pages.replace(None);
+            }
         }
         Ok(Value::Null)
     }
 
-    pub fn end_ratings(&mut self, now: i64) -> Out {
-        let r = self.ratings.take().ok_or_else(|| invalid("No ratings were asked for"))?;
-        let list = r.finish().map_err(|_| fail("parse", "The ratings could not be read."))?;
-        self.details.take_ratings(&list, now);
-        Ok(json!(list.len()))
+    /// The IMDb badge of each of these titles, for tiles drawn before it was known.
+    pub fn badges(&self, ids: &Value) -> Out {
+        let of = |id: &Value| {
+            let (series, _, t) = self.title(id.as_str().unwrap_or("")).ok()?;
+            Some(views::imdb(self.rating(series, t)))
+        };
+        Ok(json!(ids.as_array().into_iter().flatten().map(|id| of(id).unwrap_or_default()).collect::<Vec<_>>()))
+    }
+
+    /// Settings › About: the words after "Movie and series details" and "IMDb ratings".
+    /// `doing`: "reading", "failed" or "".
+    pub fn details_lines(&self, doing: &str) -> Out {
+        let r = self.ready()?;
+        let doing = match doing {
+            "reading" => files::Doing::Reading,
+            "failed" => files::Doing::Failed,
+            _ => files::Doing::Nothing,
+        };
+        Ok(json!(files::status_lines(&self.details.counts(&r.cat), doing)))
+    }
+
+    /// A title's rating, also while the catalogue is not filled in yet.
+    fn rating(&self, series: bool, t: &Title) -> Option<Rating> {
+        if self.unfilled { self.details.rating(t, series) } else { t.imdb }
     }
 
     // ------------------------------------------------------------------ settings

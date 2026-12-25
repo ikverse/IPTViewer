@@ -19,10 +19,17 @@ fun localTzOffset(): TzOffset = TimeZone.getDefault().getOffset(System.currentTi
 /** Now, in Unix seconds. */
 fun nowSeconds(): Seconds = System.currentTimeMillis() / 1000L
 
-/** One question to Wikidata about up to 100 titles: a POST with the form field [query], asking
- *  for JSON. It holds only the titles' names. */
+/** What to read: the names of the packed files with details of every movie and series known to
+ *  free sources (none when no title is looked up), then, after the questions, IMDb's ratings
+ *  file (its address), given to the brain as "ratings". */
 @Serializable
-data class DetailsQuestion(val url: String, val query: String)
+data class DetailsPlan(val files: List<String>, val ratings: String? = null)
+
+/** A question to Wikidata or TVmaze, about titles the provider added after the packed files were
+ *  made. [query]: sent as the form field `query` (POST), asking for application/sparql-results+json.
+ *  [pause]: seconds to leave the service alone before it. */
+@Serializable
+data class DetailsQuestion(val url: String, val query: String? = null, val pause: Int = 0)
 
 /**
  * The brain. The brain never touches the network or storage: the platform fetches what the
@@ -198,27 +205,51 @@ interface Brain {
 
     // ----- Missing years, countries, languages and genres, and IMDb ratings
 
-    /** Give the brain what was looked up for the provider being opened (null: nothing yet),
-     *  before its catalogue: loading or building a catalogue fills it in. */
+    /** Give the brain what was looked up on this device (null: nothing yet), for all providers:
+     *  once, before the first catalogue. Loading or building a catalogue fills it in. */
     suspend fun loadDetails(text: String?)
-
-    /** The next question about the open catalogue; null when every title was asked about. */
-    suspend fun detailsNext(now: Seconds): DetailsQuestion?
-
-    /** Its answer. False when it could not be read: ask again later. */
-    suspend fun detailsFromAnswer(text: String, now: Seconds): Boolean
 
     /** What was looked up so far, to save (for [loadDetails]). */
     suspend fun detailsText(): String
 
-    /** The address of IMDb's ratings file when it is time to read it (once a week), else null. */
-    suspend fun ratingsWanted(now: Seconds): String?
+    /** Whether something is to be looked up now: new titles, a new version's files, or the weekly
+     *  ratings. [list]: the packed files.json. [slow]: a TV app that keeps no files. */
+    suspend fun detailsDue(list: String, now: Seconds, slow: Boolean): Boolean
 
-    /** The file's next piece (64 KB keeps the brain free for other calls). Throws "parse". */
-    suspend fun readRatings(piece: ByteArray)
+    /** What to read. Each file is given with [detailsOpen], [readPiece] until its end, and
+     *  [detailsClose]. Throws "parse". */
+    suspend fun detailsBegin(list: String, now: Seconds, slow: Boolean): DetailsPlan
 
-    /** The whole file was read: how many ratings were found. Throws "parse" when it was cut short. */
-    suspend fun endRatings(now: Seconds): Int
+    /** After the files: the next question to send, null when there is none (any more). */
+    suspend fun detailsQuestion(): DetailsQuestion?
+
+    /** The answer to it; null: the service could not be reached (asked again an hour later). */
+    suspend fun detailsAnswer(answer: String?)
+    suspend fun detailsOpen(name: String)
+
+    /** The open file's next piece (small ones keep the brain free for other calls). */
+    suspend fun readPiece(piece: ByteArray)
+
+    /** Throws "parse" when the file was damaged or cut short: nothing of it is used. */
+    suspend fun detailsClose()
+
+    /** Every details file was read ("ratings" may be missing). True when something new is known:
+     *  tiles have their IMDb badge from now on, the lists stay as they are until [detailsFill]. */
+    suspend fun detailsEnd(now: Seconds): Boolean
+
+    /** Forget what was being read. */
+    suspend fun detailsStop()
+
+    /** Put what is new into the open catalogue: filters, details pages, Home's rows. Every id
+     *  stays the same title. */
+    suspend fun detailsFill()
+
+    /** Settings › About: the words after "Movie and series details" and after "IMDb ratings".
+     *  [doing]: "", "reading" or "failed". */
+    suspend fun detailsLines(doing: String): List<String>
+
+    /** The IMDb badge of each title: its rating and its votes, both empty when it has none. */
+    suspend fun badges(ids: List<Id>): List<List<String>>
 
     // ----- Live TV › Matches (docs/matches.md): beIN's schedule, Egypt time, team logos
 

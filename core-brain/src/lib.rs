@@ -86,20 +86,20 @@ impl Brain {
         self.answer(r)
     }
 
-    /// `loadDetails`: the open provider's saved lookups as they are ("" when there are none).
-    /// Given before its catalogue, which they fill in.
+    /// `loadDetails`: what was looked up on this device as it is ("" when nothing was). Given
+    /// once, before the first catalogue, which it fills in.
     pub fn load_details(&mut self, text: &str) {
         self.st.load_details(text);
     }
 
-    /// `detailsText`: the open provider's lookups, to save (a few megabytes).
+    /// `detailsText`: what was looked up, to save (a few megabytes).
     pub fn details_text(&self) -> String {
         self.st.details_text()
     }
 
-    /// `readRatings`: the next piece of IMDb's file, asked for by `ratingsWanted`.
-    pub fn read_ratings(&mut self, piece: &[u8]) -> String {
-        let r = self.st.read_ratings(piece);
+    /// `readPiece`: the next piece of the file `detailsOpen` named.
+    pub fn read_piece(&mut self, piece: &[u8]) -> String {
+        let r = self.st.read_piece(piece);
         self.answer(r)
     }
 
@@ -187,12 +187,19 @@ impl Brain {
             // posters
             "posterLookup" => st.poster_lookup(text(a, 0)),
             "posterFromAnswer" => st.poster_from_answer(text(a, 0), text(a, 1), text(a, 2)),
+            // missing details and IMDb ratings
+            "detailsDue" => st.details_due(text(a, 0), whole(a, 1), flag(a, 2)),
+            "detailsBegin" => st.details_begin(text(a, 0), whole(a, 1), flag(a, 2)),
+            "detailsQuestion" => st.details_question(),
+            "detailsAnswer" => st.details_answer(arg(a, 0)),
+            "detailsOpen" => st.details_open(text(a, 0)),
+            "detailsClose" => st.details_close(),
+            "detailsEnd" => st.details_end(whole(a, 0)),
+            "detailsStop" => st.details_stop(),
+            "detailsFill" => st.details_fill(),
+            "detailsLines" => st.details_lines(text(a, 0)),
+            "badges" => st.badges(arg(a, 0)),
             // settings (saved libraries are passed as their text)
-            "detailsNext" => st.details_next(whole(a, 0)),
-            "detailsFromAnswer" => st.details_from_answer(text(a, 0), whole(a, 1)),
-            "ratingsWanted" => st.ratings_wanted(whole(a, 0)),
-            "endRatings" => st.end_ratings(whole(a, 0)),
-
             "settings" => st.settings(),
             "cycleSetting" => st.cycle_setting(text(a, 0)),
             "exportSettings" => st.export_settings(text(a, 0), arg(a, 1)),

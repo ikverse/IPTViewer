@@ -69,6 +69,8 @@ data class SettingsInfo(
     val syncEmail: String? = null,
     /** "Last synced today at 20:58", "Syncing…", "Couldn't sync", "Not synced yet" */
     val syncLine: String = "",
+    /** how many titles have details, and an IMDb rating (empty: not looked up) */
+    val details: List<String> = emptyList(),
 )
 
 /** Settings › Import settings, first press: the lines the file would add, or a message alone. */
@@ -243,6 +245,9 @@ interface Services {
     /** Goes up whenever a sync starts or ends or the account changes: Settings draws again. */
     val accountVersion: StateFlow<Int> get() = NO_MATCHES
 
+    /** Goes up when the look-up of missing details starts or ends: Settings › About draws again. */
+    val detailsVersion: StateFlow<Int> get() = NO_MATCHES
+
     // ----- what happens in the background
 
     /** The account found expired, or the catalogue refreshed in the background. */
@@ -256,6 +261,9 @@ sealed interface Notice {
 
     /** the catalogue was refreshed in the background: the screens load again */
     data object CatalogueChanged : Notice
+
+    /** years, genres, … or IMDb ratings were found: the badges now, the rest with [AppState.takeDetails] */
+    data object DetailsFound : Notice
 
     /** words to show for a moment (the end of a refresh the user asked for) */
     data class Say(val text: String) : Notice

@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkNoPrivateData, listFiles } from "../../samsung/build/private-data.mjs";
+import { packTitles } from "../../samsung/build/titles.mjs";
 
 const LG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = resolve(LG, "..");
@@ -112,6 +113,7 @@ copyFileSync(join(LG, "appinfo.json"), join(DIST, "appinfo.json"));
 // LG asks for an 80×80 icon and a 130×130 one; both are made from brand/icon.png (lg/icons).
 copyFileSync(join(LG, "icons", "icon.png"), join(DIST, "icon.png"));
 copyFileSync(join(LG, "icons", "largeIcon.png"), join(DIST, "largeIcon.png"));
+packTitles(DIST, PROJECT);
 
 checkNoPrivateData(DIST, PROJECT, LG);
 

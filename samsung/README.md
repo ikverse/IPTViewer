@@ -85,9 +85,12 @@ The Samsung and LG TV apps share one version and one release; the PC and Android
 
 1. Raise `version` in `config.xml` and `package.json` here, and the same in `lg/appinfo.json`
    and `lg/package.json`.
-2. Build the installer with `pc\build-release.ps1 -Installer`: it makes both TV packages and
+2. The build packs the title database already in `title-database/`, however old, and stops
+   only when there is none. Rebuild it only when wanted, from `core/`:
+   `cargo run --release --example details-files` (about six minutes).
+3. Build the installer with `pc\build-release.ps1 -Installer`: it makes both TV packages and
    carries them.
-3. Make a GitHub release tagged `tv-vX.Y.Z` with `IPTViewer-SamsungTV-unsigned.wgt`
+4. Make a GitHub release tagged `tv-vX.Y.Z` with `IPTViewer-SamsungTV-unsigned.wgt`
    (`dist/IPTViewer-unsigned.wgt`), `lg/dist/IPTViewer-LG.ipk` and `IPTViewerInstaller.exe`
    attached. The TV app does not update itself: run the installer
    again. More detail:

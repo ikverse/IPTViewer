@@ -200,6 +200,9 @@ pub struct Facts {
     pub last_synced: Option<String>,
     /// Settings › About › Version
     pub version: Option<String>,
+    /// Settings › About › Movie and series details, and IMDb ratings (not in the mockup,
+    /// 2026-12-25): "14,720 of 23,566 titles"; None: the rows are not shown
+    pub details_line: Option<(String, String)>,
     /// The account-expired screen's sentence
     pub expired: Option<String>,
     /// "Try a search" suggestions
@@ -401,6 +404,7 @@ pub struct Controller {
     /// (and per filter choice), not each time a value row opens
     facets_cache: RefCell<HashMap<String, Vec<&'static str>>>,
     values_cache: RefCell<HashMap<String, Vec<(String, usize)>>>,
+    waiting: Option<Waiting>,
     pub screen: String,
     param: Option<String>,
     hist: Vec<Hist>,
@@ -469,9 +473,16 @@ pub struct Controller {
     m_drawn: (usize, i32),
 }
 
-/// The words of a tile's IMDb badge ("8.8", "2.1M"); empty when the title has no rating.
-fn imdb_badge(it: &Title) -> (SharedString, SharedString) {
-    it.imdb.map(|r| (ss(r.label()), ss(r.votes_label()))).unwrap_or_default()
+/// What was looked up about the titles, in the catalogue's order.
+type Looked = Vec<(crate::sample::Tags, Option<iptviewer_core::ratings::Rating>)>;
+
+/// Details that arrived while a list was open. The badges show at once; the rest, which could
+/// move or add tiles, waits until the screen is left or a filter is opened.
+struct Waiting {
+    screen: String,
+    param: Option<String>,
+    movies: Looked,
+    series: Looked,
 }
 
 impl Controller {
@@ -502,6 +513,7 @@ impl Controller {
             cols_drawn: (8, 5, 1920),
             facets_cache: RefCell::new(HashMap::new()),
             values_cache: RefCell::new(HashMap::new()),
+            waiting: None,
             screen: "home".into(),
             param: None,
             hist: vec![],
@@ -1527,12 +1539,21 @@ impl Controller {
             "fopen" => {
                 let (key, facet) = arg.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
                 if key == "live" {
+                    self.take_waiting();
                     self.f = Some(FilterOpen { key, facet });
                     self.render_fpanel();
                     self.focus_default();
                     return;
                 }
                 let same = self.f.as_ref().is_some_and(|f| f.key == key && f.facet == facet);
+                // details found meanwhile: more values, and a chosen filter finds more titles
+                // (without one the list stays the same)
+                if self.waiting.is_some() {
+                    self.take_waiting();
+                    if self.filters.get(&key).is_some_and(|f| !f.is_empty()) {
+                        self.render_screen(false);
+                    }
+                }
                 self.f = if same { None } else { Some(FilterOpen { key, facet }) };
                 self.update_lib_filters();
                 if self.f.is_some() {
@@ -1960,6 +1981,9 @@ impl Controller {
     /// render(): fill the view models of the current screen. `reset_scroll` puts its
     /// scrolling areas back at the top, as replacing the page's HTML does.
     pub fn render_screen(&mut self, reset_scroll: bool) {
+        if self.waiting.as_ref().is_some_and(|w| w.screen != self.screen || w.param != self.param) {
+            self.take_waiting();
+        }
         let ui = self.ui();
         self.apply_text_size();
         let vm = ui.global::<Vm>();
@@ -2044,12 +2068,21 @@ impl Controller {
         self.scrolled();
     }
 
+    /// The words of a tile's IMDb badge ("8.8", "2.1M"); empty when the title has no rating.
+    fn imdb_badge(&self, it: &Title) -> (SharedString, SharedString) {
+        let waiting = self.waiting.as_ref().and_then(|w| {
+            let list = if it.kind == Kind::Series { &w.series } else { &w.movies };
+            list.get(it.id.get(1..)?.parse::<usize>().ok()?)
+        });
+        waiting.map_or(it.imdb, |w| w.1).map(|r| (ss(r.label()), ss(r.votes_label()))).unwrap_or_default()
+    }
+
     fn poster_vm(&self, it: &Title, fid: SharedString) -> PosterVM {
         let pic = self.poster_img(it.poster);
         let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
         let rounded = tile.is_some();
         let pic = tile.or(pic);
-        let (imdb, votes) = imdb_badge(it);
+        let (imdb, votes) = self.imdb_badge(it);
         PosterVM {
             rounded,
             fid,
@@ -2072,7 +2105,7 @@ impl Controller {
         let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
         let rounded = tile.is_some();
         let pic = tile.or(pic);
-        let (imdb, votes) = imdb_badge(it);
+        let (imdb, votes) = self.imdb_badge(it);
         PosterVM {
             rounded,
             fid,
@@ -2249,7 +2282,7 @@ impl Controller {
             .filter_map(|(i, c)| {
                 let it = self.find(&c.id)?;
                 let pic = self.still_img(&c.key, it);
-                let (imdb, votes) = imdb_badge(it);
+                let (imdb, votes) = self.imdb_badge(it);
                 Some(WideVM {
                     fid: al.id("home", &format!("play:{}", c.key), &format!("c{i}")),
                     id: ss(&it.id),
@@ -3155,8 +3188,12 @@ impl Controller {
                         (None, None) => rows.push(row(al, "update", "refresh", "Check for updates", line)),
                     }
                 }
+                if let Some((details, ratings)) = &self.facts.details_line {
+                    rows.push(info("Movie and series details", details));
+                    rows.push(info("IMDb ratings", ratings));
+                }
                 // the credit TVmaze's licence asks for (CC BY-SA)
-                rows.push(info("Series posters from TVmaze.com (CC BY-SA)", ""));
+                rows.push(info("Series posters and details from TVmaze.com (CC BY-SA)", ""));
                 // the words IMDb asks for (its ratings, and which of two titles is meant): two
                 // rows, as one would be cut short
                 for part in iptviewer_core::ratings::IMDB_CREDIT.split_inclusive(". ") {
@@ -3565,6 +3602,7 @@ impl Controller {
 
     /// A new catalogue (after a sync). Screens showing a title that is gone go Home.
     pub fn set_catalogue(&mut self, cat: Catalogue) {
+        self.waiting = None;
         self.cat = cat;
         self.tiles.clear();
         self.facets_cache.borrow_mut().clear();
@@ -3577,6 +3615,31 @@ impl Controller {
         }
         self.hist.retain(|h| h.screen != "detail");
         self.redraw_after_data();
+    }
+
+    /// Years, countries, languages, genres and IMDb ratings were found for the titles, in the
+    /// catalogue's order. On a list the badges show at once and nothing moves; the rest is
+    /// taken in when the viewer goes on.
+    pub fn set_details(&mut self, movies: Looked, series: Looked) {
+        if movies.len() != self.cat.movies.len() || series.len() != self.cat.series.len() {
+            return;
+        }
+        self.waiting = Some(Waiting { screen: self.screen.clone(), param: self.param.clone(), movies, series });
+        if self.f.is_some() || !matches!(self.screen.as_str(), "home" | "movies" | "series" | "mylist" | "search") {
+            self.take_waiting();
+        }
+        self.redraw_after_data();
+    }
+
+    fn take_waiting(&mut self) {
+        let Some(w) = self.waiting.take() else { return };
+        for (list, looked) in [(&mut self.cat.movies, w.movies), (&mut self.cat.series, w.series)] {
+            for (t, (tags, imdb)) in list.iter_mut().zip(looked) {
+                (t.t, t.imdb) = (tags, imdb);
+            }
+        }
+        self.facets_cache.borrow_mut().clear();
+        self.values_cache.borrow_mut().clear();
     }
 
     /// Poster pictures arrived: (index into `Catalogue::posters`, picture).

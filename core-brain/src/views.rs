@@ -1,6 +1,7 @@
 //! The shapes `samsung/contract/brain.d.ts` names, built from the catalogue with the core's
 //! rules, so the TV shows the PC's words in the PC's order.
 
+use iptviewer_core::ratings::Rating;
 use iptviewer_core::rules;
 use iptviewer_core::tags::{caption, meta_line, tag_line};
 use iptviewer_core::{Channel, Facet, Title};
@@ -8,13 +9,13 @@ use serde_json::{json, Value};
 
 /// The IMDb rating and its votes as a tile's badge writes them ("8.8", "2.1M"); empty when the
 /// title has none.
-pub fn imdb(t: &Title) -> (String, String) {
-    t.imdb.map(|r| (r.label(), r.votes_label())).unwrap_or_default()
+pub fn imdb(rating: Option<Rating>) -> (String, String) {
+    rating.map(|r| (r.label(), r.votes_label())).unwrap_or_default()
 }
 
 /// A movie or series poster tile.
-pub fn tile(id: String, t: &Title, series: bool, listed: bool) -> Value {
-    let (rating, votes) = imdb(t);
+pub fn tile(id: String, t: &Title, series: bool, listed: bool, rating: Option<Rating>) -> Value {
+    let (rating, votes) = imdb(rating);
     json!({
         "id": id,
         "kind": if series { "series" } else { "movie" },

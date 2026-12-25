@@ -139,14 +139,14 @@ pub extern "system" fn Java_app_iptviewer_core_NativeBrain_saveCatalogue(env: *m
     }
 }
 
-/// `loadDetails(handle, text)`: the open provider's saved lookups (empty when there are none).
+/// `loadDetails(handle, text)`: what was looked up on this device (empty when nothing was).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_iptviewer_core_NativeBrain_loadDetails(env: *mut JNIEnv, _c: jclass, handle: jlong, text: jbyteArray) {
     let t = unsafe { text_of(env, text) };
     with_brain(handle, |b| b.load_details(&t));
 }
 
-/// `detailsText(handle)`: the lookups to save; null when the brain stopped.
+/// `detailsText(handle)`: what was looked up, to save; null when the brain stopped.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_iptviewer_core_NativeBrain_detailsText(env: *mut JNIEnv, _c: jclass, handle: jlong) -> jbyteArray {
     match with_brain(handle, |b| b.details_text()) {
@@ -155,11 +155,11 @@ pub extern "system" fn Java_app_iptviewer_core_NativeBrain_detailsText(env: *mut
     }
 }
 
-/// `readRatings(handle, piece)`: a piece of IMDb's file.
+/// `readPiece(handle, piece)`: a piece of a details file or of IMDb's.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_iptviewer_core_NativeBrain_readRatings(env: *mut JNIEnv, _c: jclass, handle: jlong, piece: jbyteArray) -> jbyteArray {
+pub extern "system" fn Java_app_iptviewer_core_NativeBrain_readPiece(env: *mut JNIEnv, _c: jclass, handle: jlong, piece: jbyteArray) -> jbyteArray {
     let p = unsafe { bytes_of(env, piece) };
-    answer(env, with_brain(handle, |b| b.read_ratings(&p)))
+    answer(env, with_brain(handle, |b| b.read_piece(&p)))
 }
 
 /// `loadCatalogue(handle, bytes)`.

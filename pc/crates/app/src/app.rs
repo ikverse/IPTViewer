@@ -27,7 +27,7 @@ use slint::{ComponentHandle, Image};
 
 use crate::account::{self, Job, Report};
 use crate::art::{Art, ArtJob, Found, Grabber, Sources};
-use crate::details::Details;
+use crate::details::{Details, Places};
 use crate::cloud::{Answer, Cloud};
 use iptviewer_core::cloud::{self as cloudcore, Content, Fail, Finish, Session, SyncProvider};
 use crate::awake;
@@ -95,6 +95,8 @@ pub enum Msg {
     Tick,
     /// Live TV › Matches: a background download's answer
     Matches(crate::matches::Got),
+    /// years, countries, languages, genres and ratings found for the open catalogue
+    Details(crate::details::Got),
     /// a setting changed in Settings (key, new value)
     Setting(String, String),
     /// the provider's answer on an edited login: (id, name, login, what it said)
@@ -282,6 +284,8 @@ pub struct App {
     matches: crate::matches::Matches,
     /// missing years, countries, languages and genres, and IMDb ratings
     details: Details,
+    /// Settings › About: the words for the details and for IMDb's ratings
+    details_line: Option<(String, String)>,
     /// the IPTViewer account and its sync
     cloud: Cloud,
     acct: Acct,
@@ -320,6 +324,8 @@ impl App {
         let art = Art::new(sources, grabber, Arc::new(move |g, slot, f| ib.send(Msg::Art(g, slot, f))));
         let ib = inbox.clone();
         let matches = crate::matches::Matches::new(&root, matches, Arc::new(move |g| ib.send(Msg::Matches(g))));
+        // `main.rs` gives the title database, tests a made-up one (`set_details`)
+        let details = Details::new(None, |_| {});
         let ib = inbox.clone();
         let cloud = Cloud::new(cloud, Arc::new(move |a| ib.send(Msg::Cloud(a))));
         // the IPTViewer account signed in on this PC, if any
@@ -390,8 +396,8 @@ impl App {
             files,
             import_pending: None,
             matches,
-            // only a release looks them up: tests give a made-up server (`set_details`)
-            details: Details::new(crate::update::release_build().then(Default::default)),
+            details,
+            details_line: None,
             cloud,
             acct: Acct { saved, last_try: account::now_secs(), ..Default::default() },
             upd: Upd::default(),
@@ -409,9 +415,12 @@ impl App {
         self.video = Some(v);
     }
 
-    /// Looks details up somewhere else (tests: a made-up server).
-    pub fn set_details(&mut self, d: Details) {
-        self.details = d;
+    /// Looks missing details up from now on.
+    pub fn set_details(&mut self, places: Places) {
+        let ib = self.inbox.clone();
+        self.details = Details::new(Some(places), move |g| ib.send(Msg::Details(g)));
+        self.details.set_playing(self.playing.is_some());
+        self.details.open(self.catalog.clone().filter(|_| self.current.is_some()).map(|c| (&self.paths, c)));
     }
 
     pub fn inbox(&self) -> Inbox {
@@ -513,6 +522,7 @@ impl App {
                     self.account(r)
                 }
             }
+            Msg::Details(g) => self.details_got(g),
             Msg::Pictures(d) => match d {
                 Done::Poster(i, Some(p)) => self.new_posters.push((i, p.to_image(), p.tile_image())),
                 // the provider's poster could not be had: look for another
@@ -829,6 +839,28 @@ impl App {
         self.matches_run(true);
     }
 
+    /// Details were found (or could not be): the titles take them where they are, and no
+    /// row moves on the open screen.
+    fn details_got(&mut self, g: crate::details::Got) {
+        if !self.catalog.as_ref().is_some_and(|c| Arc::ptr_eq(c, &g.base)) {
+            return; // about a catalogue that is no longer open
+        }
+        if let Some(cat) = g.cat {
+            self.searcher.set_catalog(cat.clone());
+            let src = self.matches.source(cat.clone(), iptviewer_core::matches::DAYS_WIDE);
+            let (movies, series) = (convert::details(&cat.movies), convert::details(&cat.series));
+            self.catalog = Some(cat);
+            self.screens.with(|c| {
+                c.matches_src = Some(src);
+                c.set_details(movies, series)
+            });
+        }
+        if self.details_line.as_ref() != Some(&g.lines) {
+            self.details_line = Some(g.lines);
+            self.update_facts();
+        }
+    }
+
     /// Settings › Matches
     fn matches_on(&self) -> bool {
         rules::setting_or_default("matches", self.settings.setting("matches").ok().flatten()) != "Off"
@@ -870,6 +902,7 @@ impl App {
             account: Some(account::account_line(self.expires, self.offset)),
             last_synced: Some(synced.unwrap_or_else(|| "Never".into())),
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            details_line: self.details_line.clone(),
             expired: Some(account::expired_sentence(self.expires, self.offset)),
             suggestions: Some(convert::suggestions(account::when(now).year as i32)),
             sync_email: self.acct.saved.as_ref().map(|l| l.username.clone()),
@@ -1421,6 +1454,8 @@ impl App {
         self.loader.set_paths(paths.clone());
         self.paths = paths;
         self.current = Some(id.to_string());
+        // versions up to 1.1 kept what was looked up here, for each provider
+        let _ = std::fs::remove_file(self.paths.root.join("details.json"));
         if !own_job {
             self.expires = None; // the sign-in that opens it has just said
         }

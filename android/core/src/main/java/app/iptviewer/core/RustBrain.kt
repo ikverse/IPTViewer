@@ -270,17 +270,24 @@ class RustBrain private constructor(private val handle: Long) : Brain, Closeable
     override suspend fun loadDetails(text: String?) = withContext(dispatcher) {
         if (!closed) NativeBrain.loadDetails(handle, (text ?: "").encodeToByteArray())
     }
-    override suspend fun detailsNext(now: Seconds): DetailsQuestion? = call("detailsNext", now)
-    override suspend fun detailsFromAnswer(text: String, now: Seconds): Boolean = call("detailsFromAnswer", text, now)
     override suspend fun detailsText(): String = withContext(dispatcher) {
         if (closed) throw BrainException("invalid", "The brain was closed.")
         (NativeBrain.detailsText(handle) ?: throw BrainException("invalid", "The brain stopped on this call.")).decodeToString()
     }
-    override suspend fun ratingsWanted(now: Seconds): String? = call("ratingsWanted", now)
-    override suspend fun readRatings(piece: ByteArray) {
-        answer { NativeBrain.readRatings(handle, piece) }
+    override suspend fun detailsDue(list: String, now: Seconds, slow: Boolean): Boolean = call("detailsDue", list, now, slow)
+    override suspend fun detailsBegin(list: String, now: Seconds, slow: Boolean): DetailsPlan = call("detailsBegin", list, now, slow)
+    override suspend fun detailsQuestion(): DetailsQuestion? = call("detailsQuestion")
+    override suspend fun detailsAnswer(answer: String?) = unit("detailsAnswer", answer)
+    override suspend fun detailsOpen(name: String) = unit("detailsOpen", name)
+    override suspend fun readPiece(piece: ByteArray) {
+        answer { NativeBrain.readPiece(handle, piece) }
     }
-    override suspend fun endRatings(now: Seconds): Int = call("endRatings", now)
+    override suspend fun detailsClose() = unit("detailsClose")
+    override suspend fun detailsEnd(now: Seconds): Boolean = call("detailsEnd", now)
+    override suspend fun detailsStop() = unit("detailsStop")
+    override suspend fun detailsFill() = unit("detailsFill")
+    override suspend fun detailsLines(doing: String): List<String> = call("detailsLines", doing)
+    override suspend fun badges(ids: List<Id>): List<List<String>> = call("badges", ids)
 
     // ------------------------------------------------------------------ matches
 

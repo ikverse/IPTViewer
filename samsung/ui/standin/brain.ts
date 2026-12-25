@@ -318,6 +318,9 @@ export function standInBrain(): Brain {
     previewImport: () => wait({ lines: ['Home: 2 in My list, 3 watch positions'] }),
     importSettings: () => wait('Settings imported'),
     onPoster: () => { /* the stand-in finds no posters */ },
+    badges: ids => wait(ids.map(() => ['', ''] as [string, string])),
+    detailsLines: () => wait(null),
+    onDetailsLines: () => { /* nothing is looked up */ },
     matches: (filter: string): Promise<MatchesData> => {
       // made-up matches on the sample's sports channels (STADIUM 1, STADIUM 2, VALLEY SPORT)
       const ch = (id: string) => ({ id, name: channels.find(c => c.id === id)!.name });

@@ -19,12 +19,14 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
+import { requireTitles } from "./titles.mjs";
 
 const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = resolve(SAMSUNG, "..");
 const DIST = join(SAMSUNG, "dist");
 const WORK = join(tmpdir(), "iptviewer-wgt");
 
+requireTitles(DIST, PROJECT);
 if (process.argv[2] === "--unsigned") {
   packUnsigned();
   process.exit(0);

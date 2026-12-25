@@ -83,6 +83,8 @@ export function settingsScreen(): Screen {
   let data: SettingsData | null = null;
   /** channels, movies, series */
   let counts: number[] | null = null;
+  /** titles with details, titles with a rating */
+  let looked: [string, string] | null = null;
 
   const cats = layer.add(new FreeZone(catBox, { onFocus: e => openCat(CATS[catEls.indexOf(e)][0]) }));
   const panel = layer.add(new FreeZone(body, { scroller: body, margin: 8 }));
@@ -100,6 +102,7 @@ export function settingsScreen(): Screen {
     if (cat === c) return;
     cat = c; confirm = ''; importLines = null;
     if (c === 'provider') readCounts();
+    if (c === 'about') readLooked();
     draw();
   }
 
@@ -159,7 +162,11 @@ export function settingsScreen(): Screen {
       }
     } else {
       info('Version', s.version);
-      info('Series posters from TVmaze.com (CC BY-SA)', '');
+      if (looked) {
+        info('Movie and series details', looked[0]);
+        info('IMDb ratings', looked[1]);
+      }
+      info('Series posters and details from TVmaze.com (CC BY-SA)', '');
       // the words IMDb asks for (its ratings, and which of two titles is meant): two rows, as
       // one would be cut short
       info('Information courtesy of IMDb (https://www.imdb.com).', '');
@@ -191,6 +198,17 @@ export function settingsScreen(): Screen {
     draw();
     if (engine.layers[engine.layers.length - 1] === layer && layer.active === panel) engine.restore(layer);
   }
+
+  /** About's two rows on the look-up, as they change while it runs. */
+  async function readLooked() {
+    const l = await brain().detailsLines().catch(() => null);
+    if (String(l) === String(looked)) return;
+    looked = l;
+    if (!shown || cat !== 'about') return;
+    draw();
+    if (engine.layers[engine.layers.length - 1] === layer && layer.active === panel) engine.restore(layer);
+  }
+  brain().onDetailsLines(() => { if (shown && cat === 'about') readLooked(); });
 
   async function exportFile() {
     confirm = ''; importLines = null;
@@ -256,6 +274,7 @@ export function settingsScreen(): Screen {
       panel.last = null;
       cats.last = catEls[CATS.map(c => c[0]).indexOf(cat)];
       readCounts();
+      if (cat === 'about') readLooked();
       data = await brain().settings();
       draw();
       layer.active = null;

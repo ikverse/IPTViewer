@@ -156,6 +156,12 @@ export interface Brain {
   importSettings(): Promise<string>;
   /** Called when a poster was found for a title the provider sent none for. */
   onPoster(fn: (id: string, url: string) => void): void;
+  /** The IMDb badge of each title, ["8.8", "2.1M"]; ["", ""] when it has none. */
+  badges(ids: string[]): Promise<[string, string][]>;
+  /** Settings › About: how many titles have details and a rating (null: not looked up here). */
+  detailsLines(): Promise<[string, string] | null>;
+  /** Called when `detailsLines` changed. */
+  onDetailsLines(fn: () => void): void;
   /** Live TV › Matches with a competition filter ("All"). */
   matches(filter: string): Promise<MatchesData>;
   /** Try again (the schedule could not be downloaded). */

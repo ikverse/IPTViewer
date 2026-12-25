@@ -103,8 +103,11 @@ For development, plain `cargo build --release -p iptviewer` gives
 
 1. Raise `version` in `crates/app/Cargo.toml`. Only the PC version: Android and the TV have
    their own.
-2. Run `.\build-release.ps1`.
-3. Make a GitHub release tagged `pc-vX.Y.Z` with `dist\IPTViewer-PC.exe` attached under that
+2. The build packs the title database already in `title-database/`, however old, and stops
+   only when there is none. Rebuild it only when wanted, from `core/`:
+   `cargo run --release --example details-files` (about six minutes).
+3. Run `.\build-release.ps1`.
+4. Make a GitHub release tagged `pc-vX.Y.Z` with `dist\IPTViewer-PC.exe` attached under that
    name. The installed apps find it within a day.
 
 `cargo run --release -p iptviewer-ui --example shoot` draws every screen to

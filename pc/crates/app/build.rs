@@ -5,11 +5,16 @@
 // unpacked once at start (src/mpv_unpack.rs). The DLL is read from IPTVIEWER_MPV_DLL, else
 // from the player crate's third_party/mpv/. Without it the exe packs nothing and finds the
 // DLL next to itself as before.
+//
+// A release also packs the title database (title-database/ in the project folder, made by
+// tools/details-files.rs) and says of which day it is; without it the build stops. Other builds
+// pack none and look nothing up.
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn main() {
     pack_mpv();
+    pack_titles();
     let ico = "../../../brand/icon.ico";
     println!("cargo:rerun-if-changed={ico}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
@@ -43,6 +48,32 @@ fn pack_mpv() {
     println!("cargo:rustc-env=IPTVIEWER_MPV_KEY={key}");
     println!("cargo:rustc-env=IPTVIEWER_MPV_LEN={len}");
 }
+
+fn pack_titles() {
+    println!("cargo:rerun-if-env-changed=IPTVIEWER_RELEASE");
+    let release = std::env::var_os("IPTVIEWER_RELEASE").is_some();
+    let from = Path::new("../../../title-database");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    for name in ["files.json", "wikidata.gz", "tvmaze.gz"] {
+        let mut bytes = vec![];
+        if release {
+            let file = from.join(name);
+            println!("cargo:rerun-if-changed={}", file.display());
+            bytes = std::fs::read(&file).unwrap_or_else(|_| panic!("title-database/{name} is missing. {MAKE_TITLES}"));
+            if name == "files.json" {
+                println!("cargo:warning=Title database made on {} (an old one is fine)", made_on(&String::from_utf8_lossy(&bytes)));
+            }
+        }
+        std::fs::write(out.join(name), bytes).expect("could not write the packed title database");
+    }
+}
+
+/// The day the older of the two files was made, from files.json ("made": "2026-12-25").
+fn made_on(list: &str) -> String {
+    list.split("\"made\"").skip(1).filter_map(|rest| rest.split('"').nth(1)).min().unwrap_or("an unknown day").to_string()
+}
+
+const MAKE_TITLES: &str = "Make it first, in core/: cargo run --release --example details-files";
 
 /// FNV-1a 64 of the DLL with its length: names the folder it is unpacked into, so a new
 /// mpv gets a new folder and an unchanged one is never unpacked twice.

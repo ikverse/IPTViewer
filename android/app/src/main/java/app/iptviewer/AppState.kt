@@ -80,6 +80,34 @@ class AppState(
         changes++
     }
 
+    /** Goes up when IMDb ratings arrive while the app is open: tiles without one ask for it. */
+    var badges by mutableIntStateOf(0)
+        private set
+
+    /** Goes up when looked-up details went into the lists: the filters are read again. */
+    var detailsIn by mutableIntStateOf(0)
+        private set
+    private var detailsWait = false
+
+    /**
+     * Details found while the app is open (years, genres, …) change filters and Home's rows. They
+     * go into the lists when the screen showing them is left or a filter is opened, as on the PC.
+     */
+    suspend fun detailsFound() {
+        badges++
+        detailsWait = true
+        if (nav.current !in LISTS) takeDetails()
+    }
+
+    /** Puts them in now, if any wait. [again]: the screens load again. */
+    suspend fun takeDetails(again: Boolean = true) {
+        if (!detailsWait) return
+        detailsWait = false
+        runCatching { brain.detailsFill() }
+        detailsIn++
+        if (again) changed()
+    }
+
     var textSize by mutableStateOf(TextSize.MEDIUM)
 
     var toast by mutableStateOf<String?>(null)
@@ -268,5 +296,10 @@ class AppState(
         if (b == null) return
         b.getString("live")?.let { liveCategory = it }
         b.getString("q")?.let { searchQuery = it }
+    }
+
+    private companion object {
+        /** The screens that show lists of titles. */
+        val LISTS = setOf(Route.Home, Route.Movies, Route.Series, Route.MyList, Route.Search)
     }
 }

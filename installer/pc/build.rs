@@ -30,6 +30,7 @@ const TV_SOURCES: &[&str] = &[
     "core-brain",
     "core/src",
     "core/Cargo.toml",
+    "title-database",
 ];
 
 // Not sources in lg/: what the package step itself writes, and downloaded tools.

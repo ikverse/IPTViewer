@@ -36,5 +36,5 @@ internal object NativeBrain {
 
     /** Null when the brain stopped. */
     @JvmStatic external fun detailsText(handle: Long): ByteArray?
-    @JvmStatic external fun readRatings(handle: Long, piece: ByteArray): ByteArray?
+    @JvmStatic external fun readPiece(handle: Long, piece: ByteArray): ByteArray?
 }

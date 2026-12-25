@@ -52,10 +52,39 @@ function heart(on: boolean): HTMLElement {
 
 /** The IMDb rating at the picture's bottom left (not in the mockup, 2026-12-25). Plain words:
  *  IMDb's logo needs its permission. No <span> in it: `watchPosters` looks for the title's. */
-function rate(a: HTMLElement, it: PosterItem | WideItem) {
-  if (!it.imdb) return;
+function rate(a: HTMLElement, it: { id: string; imdb?: string; votes?: string; live?: boolean }) {
+  if (!it.imdb) {
+    if (late && !it.live) askBadge(it.id, a);
+    return;
+  }
   a.classList.add('rated');
   a.appendChild(h('div.imdb', null, [icon('star-on'), h('b', null, 'IMDb ' + it.imdb), h('em', null, '· ' + it.votes)]));
+}
+
+/** The ratings arrived while the app is open. Tiles already drawn, and lists read before, get
+ *  their badge in place: no list is read or drawn again, so nothing moves. */
+let late = false;
+let asking: { id: string; art: HTMLElement }[] = [];
+function askBadge(id: string, a: HTMLElement) {
+  if (!asking.length) {
+    window.setTimeout(() => {
+      const all = asking;
+      asking = [];
+      brain().badges(all.map(x => x.id)).then(got => all.forEach((x, i) => {
+        const b = got[i];
+        if (b && b[0] && !x.art.classList.contains('rated')) rate(x.art, { id: x.id, imdb: b[0], votes: b[1] });
+      })).catch(() => undefined);
+    }, 50);
+  }
+  asking.push({ id, art: a });
+}
+export function lateBadges() {
+  late = true;
+  const tiles = document.querySelectorAll('.tile[data-id]');
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i] as HTMLElement, a = t.querySelector('.art') as HTMLElement | null;
+    if (a && !a.classList.contains('rated') && !t.querySelector('.livebadge')) askBadge(t.getAttribute('data-id') || '', a);
+  }
 }
 
 export function posterTile(it: PosterItem): HTMLElement {

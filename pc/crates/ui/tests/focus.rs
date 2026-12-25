@@ -1143,7 +1143,7 @@ fn providers_and_settings(t: &T) {
         rows.extend(t.vm().get_settings_rows().iter().map(|r| r.title.to_string()));
     }
     assert!(!rows.iter().any(|r| r.contains("TMDB") || r == "Posters"), "{rows:?}");
-    assert!(rows.iter().any(|r| r == "Series posters from TVmaze.com (CC BY-SA)"), "{rows:?}");
+    assert!(rows.iter().any(|r| r == "Series posters and details from TVmaze.com (CC BY-SA)"), "{rows:?}");
     t.press(Key::DownArrow);
     assert!(t.focus().starts_with("settings/"), "the keys work on Settings: {}", t.focus());
 }

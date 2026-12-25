@@ -70,6 +70,7 @@ import app.iptviewer.ui.components.ProfileCircle
 import app.iptviewer.ui.components.RefreshCircle
 import app.iptviewer.ui.components.TileButton
 import app.iptviewer.ui.components.TitleAboveBadge
+import app.iptviewer.ui.components.badgeOf
 import app.iptviewer.ui.components.tileButtonsShown
 import app.iptviewer.ui.focus.FocusLook
 import app.iptviewer.ui.focus.Pressable
@@ -270,14 +271,15 @@ private fun PcHeart(listed: Boolean, onClick: () -> Unit, modifier: Modifier = M
 @Composable
 fun PcPosterTile(tile: Tile, picture: String, width: Dp, onClick: () -> Unit, onLongClick: () -> Unit, onHeart: () -> Unit, modifier: Modifier = Modifier) {
     val touch = touchMode()
+    val (imdb, votes) = badgeOf(tile.id, tile.imdb, tile.votes)
     Pressable(onClick = onClick, onLongClick = onLongClick, modifier = modifier.width(width), look = FocusLook.Tile, shape = RoundedCornerShape(10.dp)) { look ->
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 4.dp, 4.dp, 10.dp)
             val lettering = Pc.Body.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = W800)
-            Art(tile.colour, tile.title, picture, art, shape = RoundedCornerShape(8.dp), titleStyle = lettering, pad = 16.dp, showTitle = tile.imdb.isEmpty()) {
-                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 16.dp, 44.dp)
-                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(8.dp), size = 16.sp)
+            Art(tile.colour, tile.title, picture, art, shape = RoundedCornerShape(8.dp), titleStyle = lettering, pad = 16.dp, showTitle = imdb.isEmpty()) {
+                if (imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 16.dp, 44.dp)
+                ImdbBadge(imdb, votes, Modifier.align(Alignment.BottomStart).padding(8.dp), size = 16.sp)
                 if (tileButtonsShown(touch, look.focused)) PcHeart(tile.listed, onHeart, Modifier.align(Alignment.TopEnd).padding(4.dp))
                 else if (tile.listed) HeartBadge(Modifier.align(Alignment.TopEnd).scale(1.4f))
             }
@@ -295,14 +297,15 @@ fun PcPosterTile(tile: Tile, picture: String, width: Dp, onClick: () -> Unit, on
 @Composable
 fun PcWideTile(tile: ContinueTile, picture: String, width: Dp, onClick: () -> Unit, onLongClick: () -> Unit, onHeart: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier, live: Boolean = false) {
     val touch = touchMode()
+    val (imdb, votes) = badgeOf(tile.id, tile.imdb, tile.votes)
     Pressable(onClick = onClick, onLongClick = onLongClick, modifier = modifier.width(width), look = FocusLook.Tile, shape = RoundedCornerShape(10.dp)) { look ->
         Column(Modifier.fillMaxWidth()) {
             var art = Modifier.fillMaxWidth().aspectRatio(1f / 0.54f)
             if (look.focused) art = art.scale(1.05f).ring(Cinema.Text, 4.dp, 4.dp, 10.dp)
             val lettering = Pc.Body.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = W800)
-            Art(tile.colour, tile.title, picture, art, shape = RoundedCornerShape(8.dp), titleStyle = lettering, pad = 18.dp, showTitle = tile.imdb.isEmpty()) {
-                if (tile.imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 18.dp, 52.dp)
-                ImdbBadge(tile.imdb, tile.votes, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 14.dp), size = 16.sp)
+            Art(tile.colour, tile.title, picture, art, shape = RoundedCornerShape(8.dp), titleStyle = lettering, pad = 18.dp, showTitle = imdb.isEmpty()) {
+                if (imdb.isNotEmpty()) TitleAboveBadge(tile.title, picture, lettering, 18.dp, 52.dp)
+                ImdbBadge(imdb, votes, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 14.dp), size = 16.sp)
                 if (!live) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(6.dp).background(Color(0x73000000))) {
                         Box(Modifier.fillMaxWidth((tile.pct / 100.0).coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().background(Cinema.Coral))

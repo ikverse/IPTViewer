@@ -838,6 +838,14 @@ pub struct Title {
     /// (`crate::details`) each time the catalogue is loaded and is never saved with it.
     #[serde(skip)]
     pub imdb: Option<Rating>,
+    /// How the title is called in the device's details ([`crate::files::hint_key`]), set when
+    /// they are filled in: it is made from what the provider gives, which filling in changes.
+    /// Never saved.
+    #[serde(skip)]
+    pub details_key: Option<String>,
+    /// Which of its year, country, genre and language were filled in, not given by the provider.
+    #[serde(skip)]
+    pub details_filled: [bool; 4],
 }
 
 /// One playable version of a channel.

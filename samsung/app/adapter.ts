@@ -181,7 +181,7 @@ export function screenBrain(x: AdapterParts): Brain {
       }
       return new Promise<void>(() => undefined);
     },
-    removeProvider: (id) => account.remove(id).then(() => posters.forget(id)).then(() => details.forget(id)),
+    removeProvider: (id) => account.remove(id).then(() => posters.forget(id)),
     saveProvider: (f) => account.save(f),
     sync: (step) => account.sync(step),
     refresh: () => account.refresh(),
@@ -331,6 +331,9 @@ export function screenBrain(x: AdapterParts): Brain {
     previewImport: () => backup.preview(),
     importSettings: () => backup.apply(),
     onPoster: (fn) => posters.onFound(fn),
+    badges: (ids) => core.badges(ids),
+    detailsLines: () => details.lines(),
+    onDetailsLines: (fn) => details.onLines(fn),
     matches: async (filter): Promise<MatchesData> => {
       const off: MatchesData = { on: false, state: "empty", message: "", stale: "", live: 0, filters: [], filter, groups: [] };
       if (!(await x.matches.on())) return off;

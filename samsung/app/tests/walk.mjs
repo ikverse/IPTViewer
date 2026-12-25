@@ -16,6 +16,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const SAMSUNG = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // WALK_DIST=<folder>: another build of the same app (the LG TV app: ../lg/dist)
@@ -49,6 +50,9 @@ let accountMode = "active";
 // the first sync: the series list arrives in two parts, 2 s apart (padded with spaces so its
 // size shows), so the sync screen can be seen with Series still downloading
 let holdSeries = false;
+// the title database, IMDb's file and Wikidata's answer (made up from the titles the walk names),
+// 503 until there are any
+let detailsFiles = null, detailsQuestions = [];
 const TYPES = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".ttf": "font/ttf", ".png": "image/png" };
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split("?")[0]);
@@ -62,6 +66,14 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.write(" ".repeat(300 * 1024));
     return setTimeout(() => res.end(readFileSync(join(FIXTURES, "get_series.json"))), 2000);
+  }
+  if (url.startsWith("/details/")) {
+    const f = detailsFiles && detailsFiles[url.slice(9)];
+    if (req.method === "POST") {
+      let body = "";
+      req.on("data", (d) => (body += d)).on("end", () => detailsQuestions.push(new URLSearchParams(body).get("query")));
+    }
+    return res.writeHead(f ? 200 : 503).end(f || "");
   }
   if (url === "/fixtures/series_info.json") {
     // every episode as .mkv, so the PC stand-in plays it on its fake clock (it tries to really
@@ -258,8 +270,8 @@ await send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: DOWNLO
 const only = process.argv.slice(2);
 const want = (n) => !only.length || only.indexOf(n) >= 0;
 const appUrl = base + "?recorded=/fixtures/&db=walk" + Date.now();
-async function load() {
-  await send("Page.navigate", { url: appUrl });
+async function load(more = "") {
+  await send("Page.navigate", { url: appUrl + more });
   await sleep(300);
   await until(() => ev("!!window.__ready"), 15000);
   await sleep(400);
@@ -306,6 +318,62 @@ await section("First start: Sign in, sync, Home", async () => {
 if (want("posters")) await section("Posters from TVmaze and Wikipedia (made-up answers)", async () => {
   const found = await until(() => ev(`!!document.querySelector('#stage .tile img[src*="static.tvmaze.com"], #stage .tile img[src*="upload.wikimedia.org"]')`), 15000);
   check("a title with no poster gets one found online", found);
+});
+
+if (want("details")) await section("Details and IMDb ratings (made-up files)", async () => {
+  const tiles = () => ev(`[...document.querySelectorAll('#movies .tile[data-id]')].map(t=>[t.dataset.id,t.querySelector('.cap.name').textContent,(t.querySelector('.imdb')||{}).textContent||''])`);
+  const focused = () => ev(`document.activeElement?document.activeElement.dataset.id||'':''`);
+  await load("&details=" + encodeURIComponent(base + "details/files.json"));
+  await profile("Settings");
+  await pressUntil("down", async () => (await active()) === "About", 8);
+  check("About says when it does not work", await until(async () => /Movie and series details\s*Couldn't download/.test(await text("#settings .spanel")), 6000), (await text("#settings .spanel")).slice(0, 200));
+  await key("back");
+  await nav("Movies");
+  await pressUntil("down", () => activeIn("#movies .gridvp"), 4);
+  await key("right");
+  const before = await tiles(), at = await focused();
+  check("no badge yet", before.length > 2 && before.every((t) => !t[2]), JSON.stringify(before.slice(0, 4)));
+  // every title drawn that is written in Latin letters, from Japan, rated 8.8
+  const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0); } return (~c >>> 0).toString(16).padStart(8, "0"); };
+  const known = before.filter((t) => /^[A-Za-z ]{4,}$/.test(t[1]));
+  // the film with a date of its own came after the database (of 2001): only Wikidata knows it
+  known.sort((a, b) => (a[1] === "The Made Up Film") - (b[1] === "The Made Up Film"));
+  const late = known[known.length - 1], packed = known.slice(0, -1);
+  const file = gzipSync(["IPTViewer details file 1", ...packed.map((t, i) => [t[1].toLowerCase().replace(/ /g, ""), "m", i + 7, i + 7, "", "Japan", "", ""].join("\t")), "end\t" + packed.length, ""].join("\n"));
+  const row = (f, p, vs) => ({ f: { value: "http://www.wikidata.org/entity/" + f }, p: { value: p }, vs: { value: vs } });
+  const answer = [row("Q900", "name", late[1]), row("Q900", "imdb", "tt000000" + (known.length + 6)), row("Q900", "kind", "Q1"), row("Q900", "country", "Q2"), row("Q1", "label", "film"), row("Q2", "label", "Japan")];
+  detailsFiles = { sparql: JSON.stringify({ results: { bindings: answer } }), "search/shows": "[]", "files.json": JSON.stringify({ wikidata: { sum: crc(file), made: "2001-01-01" } }), "wikidata.gz": file, "ratings.tsv.gz": gzipSync("tconst\taverageRating\tnumVotes\n" + known.map((_, i) => `tt000000${i + 7}\t8.8\t2100000\n`).join("")) };
+  check("the badges come while Movies is open", await until(async () => (await tiles()).some((t) => /8\.8/.test(t[2])), 15000), JSON.stringify((await tiles()).slice(0, 4)));
+  const after = await tiles();
+  check("no title moved, and the focus stayed", JSON.stringify(after.map((t) => t[0])) === JSON.stringify(before.map((t) => t[0])) && (await focused()) === at && !!at, at + " " + (await focused()));
+  await until(async () => (await tiles()).find((t) => t[0] === late[0])[2], 8000);
+  check("a title newer than the database is asked about, and gets its badge too", /8\.8/.test((await tiles()).find((t) => t[0] === late[0])[2]) && detailsQuestions.some((q) => q.includes(late[1])), detailsQuestions.length + " questions");
+  await shot("details-badges");
+  await pressUntil("up", () => activeIn("#movies .ftabs"), 12);
+  // no title had a country before: opening any filter puts the details in, and Country is there
+  check("Country is no filter before that", !/Country/.test(await text("#movies .ftabs")));
+  await key("ok");
+  await until(async () => /Country/.test(await text("#movies .ftabs")), 4000);
+  await key("up");
+  await pressUntil("right", async () => (await active()) === "Country", 8);
+  await pressUntil("left", async () => (await active()) === "Country", 8);
+  await key("ok");
+  check("opening a filter shows the new values", await until(async () => /Japan/.test(await text("#movies .fvalues")), 4000), await text("#movies .fvalues"));
+  await pressUntil("right", async () => /^Japan/.test(await active()), 20);
+  await key("ok");
+  await sleep(400);
+  const japan = await tiles();
+  check("and choosing one lists them, with their badges", japan.length > 0 && japan.every((t) => /8\.8/.test(t[2])), JSON.stringify(japan.slice(0, 3)));
+  await shot("details-filter");
+  await profile("Settings");
+  await pressUntil("down", async () => (await active()) === "About", 8);
+  check("About says how many titles are known and rated", await until(async () => new RegExp(`Movie and series details\\s*${japan.length} of \\d+ titles\\s*IMDb ratings\\s*${japan.length} of`).test(await text("#settings .spanel")), 4000), (await text("#settings .spanel")).slice(0, 200));
+  await shot("details-about");
+  // the next start: there from the first moment
+  detailsFiles = null;
+  await load();
+  await nav("Movies");
+  check("the badges are there at the next start", await until(async () => (await tiles()).some((t) => /8\.8/.test(t[2])), 4000));
 });
 
 await section("Restart: Home from the saved catalogue", async () => {

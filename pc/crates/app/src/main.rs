@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use iptviewer_app::app::{App, Inbox, Msg, Outside};
 use iptviewer_app::art::{MpvGrabber, Sources};
+use iptviewer_app::details::{Database, Places};
 use iptviewer_app::log;
 use iptviewer_app::paths::Paths;
 use iptviewer_app::playback::MpvVideo;
@@ -20,6 +21,11 @@ use slint::ComponentHandle;
 
 /// libmpv-2.dll, compressed, packed in by build.rs (empty when the build had no DLL).
 static PACKED_MPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libmpv-2.dll.deflate"));
+
+/// The title database, packed in by build.rs (empty in a build that is not a release).
+static TITLES_LIST: &str = include_str!(concat!(env!("OUT_DIR"), "/files.json"));
+static TITLES_WIKIDATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wikidata.gz"));
+static TITLES_TVMAZE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tvmaze.gz"));
 
 thread_local! {
     static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
@@ -44,7 +50,20 @@ fn main() {
     }
 }
 
+/// Lets go of the app, and with it the player, when `run` ends. Left to the end of the
+/// program, Windows has already stopped the player's own thread by then, and waiting for it
+/// crashed the app at every close (up to 1.1.1).
+struct CloseApp;
+
+impl Drop for CloseApp {
+    fn drop(&mut self) {
+        let app = APP.with(|a| a.borrow_mut().take());
+        drop(app);
+    }
+}
+
 fn run() -> Result<(), String> {
+    let _close = CloseApp;
     let paths = Paths::default_location().map_err(|e| format!("data folder: {e}"))?;
     log::init_file(paths.log());
     log::line(&format!("IPTViewer {} starting", env!("CARGO_PKG_VERSION")));
@@ -68,7 +87,10 @@ fn run() -> Result<(), String> {
     });
     let (inbox, rx) = Inbox::new(wake);
     let outside = Outside { secrets: Box::new(WindowsSecrets::new()), sources: Sources::default(), matches: Default::default(), grabber: Some(Arc::new(MpvGrabber)), files: Box::new(iptviewer_app::files::WindowsDialogs), cloud: Default::default() };
-    let app = App::new(paths, outside, inbox.clone(), rx)?;
+    let mut app = App::new(paths, outside, inbox.clone(), rx)?;
+    if !TITLES_LIST.is_empty() {
+        app.set_details(Places::real(Database { list: TITLES_LIST.into(), wikidata: TITLES_WIKIDATA.into(), tvmaze: TITLES_TVMAZE.into() }));
+    }
     let screens = app.screens.clone();
     // no Windows title bar: the app draws its own minimise, maximise and close
     screens.window().global::<iptviewer_ui::Vm>().set_frameless(true);
@@ -81,7 +103,6 @@ fn run() -> Result<(), String> {
     match Player::new(config, move |ev| ib.send(Msg::Player(ev))) {
         Ok(player) => {
             iptviewer_player::attach_video(screens.window(), &player).map_err(|e| format!("video: {}", log::mask(&e.0)))?;
-            let mut app = app;
             app.set_video(Box::new(MpvVideo(player)));
             APP.with(|a| *a.borrow_mut() = Some(Rc::new(RefCell::new(app))));
         }

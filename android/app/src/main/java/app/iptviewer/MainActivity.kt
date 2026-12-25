@@ -59,6 +59,8 @@ object AppGraph {
                 trackPreferences = { player.preferences = it },
                 // the screen draws the subtitle line itself, in the app's font and text size
                 videoSurface = { m -> VideoSurface(player, m, subtitles = null) },
+                // packed by app/build.gradle.kts (a build made without the database has none)
+                titles = if (app.assets.list("titles").isNullOrEmpty()) null else { name -> app.assets.open("titles/$name") },
             ).also { made = it }
         }
     }

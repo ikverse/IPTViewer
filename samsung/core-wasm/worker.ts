@@ -64,8 +64,8 @@ export function handle(core: Core, method: string, args: unknown[]): Reply {
     case "detailsText":
       a = { ok: core.details_text() };
       break;
-    case "readRatings":
-      a = JSON.parse(core.read_ratings(args[0] as Uint8Array));
+    case "readPiece":
+      a = JSON.parse(core.read_piece(args[0] as Uint8Array));
       break;
     case "readAccount":
     case "providerLine":

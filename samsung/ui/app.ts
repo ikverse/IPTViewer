@@ -170,6 +170,7 @@ class App {
   private showEntry(e: Entry, back: boolean) {
     const old = this.cur;
     if (old && old !== e.s) {
+      this.takeDetails(); // before the new screen reads its lists
       if (old.leave) old.leave();
       old.el.hidden = true;
       engine.pop(old.layer);
@@ -199,6 +200,26 @@ class App {
   /** Something in My list, favourites or Continue watching changed. */
   changed() { this.watchers.forEach(f => f()); }
   onChange(f: () => void) { this.watchers.push(f); }
+
+  // Details found while the app is open (years, genres, …) change filters and Home's rows. They
+  // go into the lists when the screen showing them is left or a filter is opened, as on the PC.
+  private fill: (() => Promise<void>) | null = null;
+  private filled: (() => Promise<void>)[] = [];
+  /** `fill` puts them into the lists. */
+  newDetails(fill: () => Promise<void>) {
+    this.fill = fill;
+    if (!this.cur || ['home', 'movies', 'series', 'mylist', 'search'].indexOf(this.cur.name) < 0) this.takeDetails();
+  }
+  /** Puts them in now, if any wait; done once every screen has read its lists again. */
+  takeDetails(): Promise<void> {
+    const f = this.fill;
+    if (!f) return Promise.resolve();
+    this.fill = null;
+    return f().then(() => Promise.all(this.filled.map(x => x()))).then(() => this.changed()).catch(() => undefined);
+  }
+  get detailsWait(): boolean { return !!this.fill; }
+  /** `f` runs when they are in. */
+  onDetails(f: () => Promise<void>) { this.filled.push(f); }
 }
 
 export const app = new App();
