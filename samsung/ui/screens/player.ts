@@ -255,8 +255,10 @@ export function playerScreen(): Screen {
     }) : null;
     const back = btn('Back', null, () => app.back());
     errBox.appendChild(h('h1', null, 'This stream isn’t playing'));
-    errBox.appendChild(h('div.meta', null, `${p.title} · the provider did not answer.`));
-    if (pl().why()) errBox.appendChild(h('div.why', null, pl().why()));
+    // the player's own reason when it gave one; the mockup's sentence would then be a guess
+    const why = pl().why();
+    errBox.appendChild(h('div.meta', null, why ? p.title : `${p.title} · the provider did not answer.`));
+    if (why) errBox.appendChild(h('div.why', null, why));
     errBox.appendChild(h('div.btns', null, [again, other, back]));
     errBox.hidden = false;
     bottom.classList.add('dim');

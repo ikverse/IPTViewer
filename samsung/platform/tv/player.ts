@@ -11,11 +11,41 @@ import { labelTracks, languageIn, type RawTrack } from "../common/tracks";
 import type { AVPlay, AVPlayTrackInfo } from "./samsung";
 
 const POSITION_EVERY_MS = 250;
+const LOOK_UP_MS = 5000;
+
+/** AVPlay refused the address itself (its names for it differ between onerror and prepare). */
+function refusedAddress(code: string): boolean {
+  return /INVALID_?URI|INVALID_?VALUES/i.test(code);
+}
+
+/** The address a stream's link redirects to: AVPlay refuses some links that redirect to another
+ *  server. Any failure gives the link itself back. `note` is for the error line and Diagnostics;
+ *  the address is never put in it. Only the answer's head is awaited: the rest is dropped, so
+ *  this does not hold one of the provider's connections. */
+function finalAddress(url: string, live: boolean): Promise<{ address: string; note: string }> {
+  const stop = new AbortController();
+  let timer = 0;
+  const looked = fetch(url, { signal: stop.signal, cache: "no-store", headers: live ? {} : { Range: "bytes=0-1" } }).then((r) => {
+    if (!r.ok) return { address: url, note: "link answered " + r.status };
+    return r.redirected && r.url ? { address: r.url, note: "link redirected" } : { address: url, note: "no redirect" };
+  });
+  const late = new Promise<{ address: string; note: string }>((done) => {
+    timer = window.setTimeout(() => done({ address: url, note: "link look-up too slow" }), LOOK_UP_MS);
+  });
+  return Promise.race([looked, late])
+    .catch(() => ({ address: url, note: "link look-up failed" }))
+    .then((found) => {
+      window.clearTimeout(timer);
+      stop.abort();
+      return found;
+    });
+}
 
 function errorText(eventType: string): string {
   const t = String(eventType || "");
   if (/CONNECTION_FAILED|NETWORK|STREAMING/.test(t)) return "The stream could not be reached or the connection was lost.";
-  if (/NOT_?SUPPORTED|INVALID_URI|UNSUPPORTED/i.test(t)) return "The TV cannot play this stream's format.";
+  if (refusedAddress(t)) return "The TV did not accept the stream's address.";
+  if (/NOT_?SUPPORTED|UNSUPPORTED/i.test(t)) return "The TV cannot play this stream's format.";
   if (/PERMISSION|NOT_PERMITTED/.test(t)) return "The TV did not allow this stream to play.";
   return "The stream could not be played.";
 }
@@ -27,10 +57,10 @@ function codeOf(e: unknown): string {
   return /^[A-Za-z_]{3,60}$/.test(t) ? t : "";
 }
 
-/** Plain words, then the step that failed and AVPlay's name for it. */
-function because(step: string, e: unknown): string {
+/** Plain words, then the step that failed, AVPlay's name for it and what the look-up found. */
+function because(step: string, e: unknown, note = ""): string {
   const code = codeOf(e);
-  return hideSecrets(`${errorText(code)} (${step}${code ? " · " + code : ""})`);
+  return hideSecrets(`${errorText(code)} (${step}${code ? " · " + code : ""}${note ? " · " + note : ""})`);
 }
 
 function trackOf(info: AVPlayTrackInfo, selected: boolean): RawTrack | null {
@@ -161,81 +191,102 @@ export function createTvPlayer(avplay: AVPlay): Player {
       length = undefined;
       subtitlesOff = true;
       tracks = [];
-      let step = "opening";
-
-      const ok = safely(() => {
-        avplay.open(url);
-        avplay.setListener({
-          onbufferingstart: () => gen === generation && emit({ type: "buffering", buffering: true, percent: 0 }),
-          onbufferingprogress: (p) => gen === generation && emit({ type: "buffering", buffering: true, percent: p }),
-          onbufferingcomplete: () => {
-            if (gen !== generation) return;
-            emit({ type: "buffering", buffering: false, percent: 100 });
-            if (paused) holdPause();
-          },
-          onstreamcompleted: () => gen === generation && end({ kind: "finished" }),
-          oncurrentplaytime: (ms) => {
-            if (gen !== generation || !open) return;
-            // While paused the reported time stands still, whatever AVPlay sends; if AVPlay is
-            // still playing (a pause given while it was loading or buffering), pause it again.
-            if (paused) {
-              holdPause();
+      return new Promise<void>((resolve) => {
+        const attempt = (address: string, note: string, mayLookUp: boolean) => {
+          let step = "opening";
+          let over = false;
+          const mine = () => gen === generation && !over;
+          /** This attempt failed: a live channel's refused address is looked up once, else it ends. */
+          const fail = (e: unknown) => {
+            if (!mine()) return;
+            over = true;
+            if (mayLookUp && open && step !== "playing" && refusedAddress(codeOf(e))) {
+              close();
+              finalAddress(url, true).then((f) => {
+                if (gen !== generation || !open) return resolve();
+                if (f.address !== url) return attempt(f.address, f.note, false);
+                end({ kind: "error", message: because(step, e, f.note) });
+                resolve();
+              });
               return;
             }
-            position = ms / 1000;
-            sendPosition(false);
-          },
-          onerror: (type) => gen === generation && end({ kind: "error", message: because(step, type) }),
-          onevent: () => undefined,
-          // AVPlay hands over each subtitle line; the screens draw it (see the contract).
-          onsubtitlechange: (duration, text) => {
-            if (gen !== generation || !open || subtitlesOff) return;
-            emit({ type: "subtitle", text: String(text || "").replace(/\r\n?/g, "\n"), durationMs: Number(duration) || 0 });
-          },
-        });
-        avplay.setDisplayRect(0, 0, 1920, 1080);
-        avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
-      });
-      if (!ok) {
-        end({ kind: "error", message: because(step, caught) });
-        return Promise.resolve();
-      }
-      step = "preparing";
-
-      return new Promise<void>((resolve) => {
-        avplay.prepareAsync(
-          () => {
-            if (gen !== generation || !open) return resolve();
-            const ms = avplay.getDuration();
-            if (!live && ms > 0) {
-              length = ms / 1000;
-              emit({ type: "duration", seconds: length });
-            }
-            safely(() => avplay.setSilentSubtitle(true));
-            const start = () => {
-              if (gen !== generation || !open) return resolve();
-              step = "playing";
-              if (!safely(() => avplay.play())) {
-                end({ kind: "error", message: because(step, caught) });
-                return resolve();
-              }
-              emit({ type: "loaded" });
-              readTracks();
-              emit({ type: "tracks", tracks: tracks.slice() });
-              // Pause pressed while the stream was still opening: honour it now.
-              if (paused) holdPause();
-              emit({ type: "paused", paused });
-              sendPosition(true);
-              resolve();
-            };
-            if (!live && position > 0) avplay.seekTo(Math.round(position * 1000), start, start);
-            else start();
-          },
-          (e) => {
-            if (gen === generation) end({ kind: "error", message: because(step, e) });
+            end({ kind: "error", message: because(step, e, note) });
             resolve();
-          },
-        );
+          };
+
+          const ok = safely(() => {
+            avplay.open(address);
+            avplay.setListener({
+              onbufferingstart: () => mine() && emit({ type: "buffering", buffering: true, percent: 0 }),
+              onbufferingprogress: (p) => mine() && emit({ type: "buffering", buffering: true, percent: p }),
+              onbufferingcomplete: () => {
+                if (!mine()) return;
+                emit({ type: "buffering", buffering: false, percent: 100 });
+                if (paused) holdPause();
+              },
+              onstreamcompleted: () => mine() && end({ kind: "finished" }),
+              oncurrentplaytime: (ms) => {
+                if (!mine() || !open) return;
+                // While paused the reported time stands still, whatever AVPlay sends; if AVPlay is
+                // still playing (a pause given while it was loading or buffering), pause it again.
+                if (paused) {
+                  holdPause();
+                  return;
+                }
+                position = ms / 1000;
+                sendPosition(false);
+              },
+              onerror: (type) => fail(type),
+              onevent: () => undefined,
+              // AVPlay hands over each subtitle line; the screens draw it (see the contract).
+              onsubtitlechange: (duration, text) => {
+                if (!mine() || !open || subtitlesOff) return;
+                emit({ type: "subtitle", text: String(text || "").replace(/\r\n?/g, "\n"), durationMs: Number(duration) || 0 });
+              },
+            });
+            avplay.setDisplayRect(0, 0, 1920, 1080);
+            avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+          });
+          if (!ok) return fail(caught);
+          step = "preparing";
+
+          avplay.prepareAsync(
+            () => {
+              if (!mine() || !open) return resolve();
+              const ms = avplay.getDuration();
+              if (!live && ms > 0) {
+                length = ms / 1000;
+                emit({ type: "duration", seconds: length });
+              }
+              safely(() => avplay.setSilentSubtitle(true));
+              const start = () => {
+                if (!mine() || !open) return resolve();
+                step = "playing";
+                if (!safely(() => avplay.play())) return fail(caught);
+                emit({ type: "loaded" });
+                readTracks();
+                emit({ type: "tracks", tracks: tracks.slice() });
+                // Pause pressed while the stream was still opening: honour it now.
+                if (paused) holdPause();
+                emit({ type: "paused", paused });
+                sendPosition(true);
+                resolve();
+              };
+              if (!live && position > 0) avplay.seekTo(Math.round(position * 1000), start, start);
+              else start();
+            },
+            (e) => {
+              fail(e);
+              if (gen !== generation) resolve();
+            },
+          );
+        };
+
+        if (live) return attempt(url, "", true);
+        finalAddress(url, false).then((f) => {
+          if (gen !== generation || !open) return resolve();
+          attempt(f.address, f.note, false);
+        });
       });
     },
     play() {
