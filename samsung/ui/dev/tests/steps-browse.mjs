@@ -59,6 +59,51 @@ export default async ({ open, key, hold, type, ev, shot, sleep, check }) => {
   await key('Escape'); await sleep(300);
   await check('Back returns to the same tile', `document.activeElement.classList.contains('tile')`);
 
+  // the counts follow the other chosen filters, and Clear filters puts the full list back
+  await open('?start=movies' + C);
+  await key('ArrowUp'); await sleep(100);
+  const tabsNow = () => ev(`[...document.querySelectorAll('#movies .ftabs .tab')].map(x => x.textContent).join('|')`);
+  const namesFirst = await tabsNow();
+  await check('no Clear filters before a filter is chosen', `!/Clear filters/.test(document.querySelector('#movies .ftabs').textContent)`);
+  await key('ArrowLeft', 8); await key('Enter'); await sleep(400);
+  await key('ArrowRight', 2); await key('Enter'); await sleep(400);
+  await check('Clear filters comes last in the row', `[...document.querySelectorAll('#movies .ftabs .tab')].pop().textContent === 'Clear filters'`);
+  await key('ArrowUp'); await key('ArrowRight', 2); await key('Enter'); await sleep(400);
+  await shot('movies-05-counts');
+  const left = Number(await ev(`document.querySelector('#movies h1 small').textContent.split(' of ')[0]`));
+  await check('every count is at most the titles the other filter leaves', `(() => { const n = [...document.querySelectorAll('#movies .fvalues small')].map(x => Number(x.textContent)); return n.length > 0 && Math.max(...n) <= ${left}; })()`);
+  await key('ArrowRight');
+  const count = Number(await ev(`document.activeElement.querySelector('small').textContent`));
+  await key('Enter'); await sleep(400);
+  await check('a value leaves as many titles as its count said', `Number(document.querySelector('#movies h1 small').textContent.split(' of ')[0]) === ${count}`);
+  await key('ArrowUp'); await key('ArrowRight', 10); await sleep(100);
+  await check('Clear filters can be reached', `document.activeElement.textContent === 'Clear filters'`);
+  await key('Enter'); await sleep(600);
+  await check('Clear filters: the full list, the value row closed, the focus on the first filter', `(() => { const [a, b] = document.querySelector('#movies h1 small').textContent.split(' of '); return a === b && !document.querySelector('#movies .fvalues').classList.contains('open') && document.activeElement === document.querySelector('#movies .ftabs .tab'); })()`);
+  if (await tabsNow() !== namesFirst) await check('the filter names are back', 'false');
+
+  // changes made while Live TV and My list are hidden: their lists are in view on coming back
+  const inView = (vp, item) => `(() => { const v = document.querySelector('${vp}').getBoundingClientRect(); return [...document.querySelectorAll('${vp} ${item}')].filter(r => { const b = r.getBoundingClientRect(); return b.top >= v.top - 4 && b.top < v.bottom; }).length; })()`;
+  const menuTo = async label => {
+    for (let i = 0; i < 12 && !(await ev(`document.activeElement.classList.contains('navb')`)); i++) await key('ArrowUp');
+    await key('ArrowLeft', 5);
+    for (let i = 0; i < 6 && (await ev(`document.activeElement.textContent`)) !== label; i++) await key('ArrowRight');
+    await key('Enter'); await sleep(900);
+  };
+  await open('?start=live' + C);
+  const chansFirst = await ev(inView('#live .chans', '.chrow')), catsFirst = await ev(inView('#live .cats', '.cat'));
+  await menuTo('Movies');
+  await hold('Enter'); await sleep(300); await key('Enter'); await sleep(600);
+  await menuTo('Live TV');
+  await shot('live-06-back-after-change');
+  await check('Live TV shows its channels again', `${chansFirst} > 0 && ${inView('#live .chans', '.chrow')} === ${chansFirst}`);
+  await check('Live TV shows its categories again', `${catsFirst} > 0 && ${inView('#live .cats', '.cat')} === ${catsFirst}`);
+  // Live TV's filter panel counts too
+  for (let i = 0; i < 6 && !(await ev(`document.activeElement.classList.contains('cat')`)); i++) await key(i ? 'ArrowLeft' : 'ArrowDown');
+  await key('ArrowDown', 30); await key('Enter'); await sleep(400);
+  await key('ArrowDown'); await key('Enter'); await sleep(600);
+  await check('the chosen value shows in its filter row, with the focus', `document.activeElement.classList.contains('cat') && !document.activeElement.textContent.endsWith('All')`);
+
   await open('?start=detail&id=s1' + C);
   await shot('series-detail');
   await key('ArrowRight'); await key('ArrowRight'); await sleep(300);

@@ -14,6 +14,17 @@ function shown(el: HTMLElement): boolean {
   return r.width > 0 && r.height > 0;
 }
 
+/** Runs `f` once, as soon as `el` can be seen (has a size). A list changed while its screen is
+ *  hidden measures 0 and cannot tell what is in view; it puts itself right through this. */
+function whenSeen(el: HTMLElement, f: () => void) {
+  const ro = new ResizeObserver(() => {
+    if (!el.clientWidth || !el.clientHeight) return;
+    ro.disconnect();
+    f();
+  });
+  ro.observe(el);
+}
+
 export interface FreeOptions {
   /** the focusable elements; default: every `.f` inside the zone that is shown */
   items?: () => HTMLElement[];
@@ -134,6 +145,7 @@ export class Strip implements Zone {
   private o: StripOptions;
   private size = 0;      // the viewport's length, measured once (reading it on every key costs a layout)
   private later = 0;     // tiles to add once the slide has finished
+  private waiting = false; // changed while hidden: placed and drawn when it is seen
 
   constructor(viewport: HTMLElement, track: HTMLElement, o: StripOptions) {
     this.el = viewport; this.track = track; this.o = o;
@@ -213,6 +225,12 @@ export class Strip implements Zone {
 
   private scrollTo(i: number, animate: boolean) {
     const L = this.len();
+    if (!L) {
+      if (this.waiting) return;
+      this.waiting = true;
+      whenSeen(this.el, () => { this.waiting = false; this.scrollTo(this.index, false); this.draw(); });
+      return;
+    }
     if (i >= 0) {
       const m = this.o.margin || 0;
       const s = this.offs[i], e = s + this.items[i].size;
@@ -319,6 +337,7 @@ export class Grid implements Zone {
   private live = new Map<number, HTMLElement>();
   private o: GridOptions;
   private H = 0; // the viewport's height, measured once per setCount
+  private waiting = false; // changed while hidden: placed and drawn when it is seen
 
   private height(): number {
     if (!this.H) this.H = this.el.clientHeight;
@@ -382,6 +401,12 @@ export class Grid implements Zone {
 
   private scrollTo(i: number) {
     const H = this.height(), rh = this.rowH();
+    if (!H) {
+      if (this.waiting) return;
+      this.waiting = true;
+      whenSeen(this.el, () => { this.waiting = false; this.scrollTo(this.index); this.draw(); });
+      return;
+    }
     if (i >= 0) {
       const m = this.o.margin || 0;
       const top = Math.floor(i / this.o.cols) * rh, bot = top + this.o.cellH;

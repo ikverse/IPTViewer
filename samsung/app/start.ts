@@ -64,7 +64,7 @@ async function start(options: BootOptions): Promise<void> {
     return { audio: value("audio"), subs: value("subs") };
   });
   const player = screenPlayer(tv.player, tv.kind === "pc", prefs);
-  const diagnostics = new Diagnostics(startTimes, account, tv.login.kind, () => screen.lastKey());
+  const diagnostics = new Diagnostics(startTimes, account, tv.login.kind, () => screen.lastKey(), () => player.lastFailure());
   core.onTiming((t) => diagnostics.timing(t));
   const matches = new Matches(core, tv, account);
   const cloud = new Cloud(core, tv, account);

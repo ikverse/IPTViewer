@@ -11,7 +11,7 @@ import { designWidth } from '../fit.ts';
 import { posterTile, placeholderTile, POSTER_W, POSTER_H, TILE_GAP } from '../components/tiles.ts';
 import { bindPoster } from '../components/tileactions.ts';
 import { brain } from '../services.ts';
-import type { Choice, Filter, PosterItem, TitleKind } from '../services.ts';
+import type { Choice, Filter, FilterValue, PosterItem, TitleKind } from '../services.ts';
 import { app } from '../app.ts';
 import type { Screen } from '../app.ts';
 
@@ -46,7 +46,11 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
 
   let filters: Filter[] = [];
   const choice: Choice = {};
+  /** the chosen values' names, as the tabs show them */
+  const chosen: { [key: string]: string } = {};
   let open: Filter | null = null;
+  /** the open filter's values, counted among what the other chosen filters leave */
+  let values: FilterValue[] = [];
   let total = 0;
   const cache: { [i: number]: PosterItem } = {};
   const asked: { [p: number]: boolean } = {};
@@ -132,20 +136,42 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     empty(tabsTrack);
     for (const f of filters) {
       const on = !!choice[f.key];
-      const label = on ? (f.values.find(v => v.id === choice[f.key]) || { name: choice[f.key] }).name : f.name;
+      const label = on ? chosen[f.key] || choice[f.key] : f.name;
       const b = h('button.tab.f' + (on ? '.on' : '') + (open === f ? '.open' : ''), { tabindex: -1, 'data-key': f.key }, label);
       bind(b, { ok: () => toggleValues(f) });
       tabsTrack.appendChild(b);
     }
+    if (Object.keys(choice).length) tabsTrack.appendChild(bind(h('button.tab.f', { tabindex: -1, 'data-key': 'clear' }, 'Clear filters'), { ok: clearFilters }));
   }
 
+  /** Clear filters, as on the PC: the value row closes, the full list from its top, the focus
+   *  on the first filter. */
+  async function clearFilters() {
+    asking++;
+    if (open) {
+      open = null;
+      valsVp.classList.remove('open');
+      window.setTimeout(sizeGrid, 230);
+    }
+    Object.keys(choice).forEach(k => delete choice[k]);
+    drawTabs();
+    tabsZone.last = null;
+    engine.focus(layer, tabsZone, null, null);
+    await reload(-1);
+  }
+
+  let asking = 0;
   async function toggleValues(f: Filter) {
     if (open === f) { closeValues(); return; }
+    const mine = ++asking;
     if (app.detailsWait) {
       await app.takeDetails();
-      if (!app.cur || app.cur.name !== name) return;
       f = filters.filter(x => x.key === f.key)[0] || f;
     }
+    const got = await brain().filterValues(kind as TitleKind, f.key, choice);
+    // another filter pressed, or the filters left, meanwhile
+    if (mine !== asking || !here() || layer.active !== tabsZone) return;
+    values = got;
     open = f;
     drawTabs();
     drawValues(f);
@@ -166,9 +192,9 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     const all = h('button.tab.f' + (!cur ? '.on' : ''), { tabindex: -1 }, 'All');
     bind(all, { ok: () => pick(f, '') });
     valsTrack.appendChild(all);
-    for (const v of f.values) {
+    for (const v of values) {
       const b = h('button.tab.f' + (v.id === cur ? '.on' : ''), { tabindex: -1 }, [txt('span', v.name), h('small', null, String(v.count))]);
-      bind(b, { ok: () => pick(f, v.id) });
+      bind(b, { ok: () => pick(f, v.id, v.name) });
       valsTrack.appendChild(b);
     }
   }
@@ -185,9 +211,9 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     if (t) tabsZone.focusOn(t);
   }
 
-  async function pick(f: Filter, v: string) {
-    if (v) choice[f.key] = v; else delete choice[f.key];
-    Array.prototype.forEach.call(valsTrack.children, (b: HTMLElement, i: number) => b.classList.toggle('on', i === 0 ? !v : f.values[i - 1].id === v));
+  async function pick(f: Filter, v: string, label = '') {
+    if (v) { choice[f.key] = v; chosen[f.key] = label; } else delete choice[f.key];
+    Array.prototype.forEach.call(valsTrack.children, (b: HTMLElement, i: number) => b.classList.toggle('on', i === 0 ? !v : values[i - 1].id === v));
     drawTabs();
     await reload(-1);
   }
@@ -197,25 +223,41 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     return false;
   };
 
+  const here = () => !!app.cur && app.cur.name === name;
+  // changes while this screen is hidden are drawn once, when it is shown again
+  let staleList = false, staleDetails = false;
   app.onChange(() => {
-    if (kind === 'mylist') { reload(grid.index); return; }
+    if (!loaded) return;
+    if (here()) redraw(); else staleList = true;
+  });
+
+  async function redraw() {
+    if (kind === 'mylist') {
+      await reload(grid.index);
+      if (!total && here() && layer.active === grid) engine.restore(layer); // its last title went
+      return;
+    }
     // the heart on the tiles: draw the cells seen again with the new mark
     Object.keys(cache).forEach(k => delete cache[Number(k)]);
     Object.keys(asked).forEach(k => delete asked[Number(k)]);
     grid.redraw();
-  });
+  }
 
   // looked-up details are in the lists: more filter values, and a chosen filter finds more.
   // The focus stays on its title (without a filter the list is the same as before).
   app.onDetails(async () => {
     if (!loaded || kind === 'mylist') return;
-    filters = await brain().filters(kind);
+    if (here()) await takeIn(); else staleDetails = true;
+  });
+
+  async function takeIn() {
+    filters = await brain().filters(kind as TitleKind);
     if (open) {
       const k = open.key;
       open = filters.filter(f => f.key === k)[0] || null;
-      if (open) drawValues(open); else valsVp.classList.remove('open');
+      if (open) { values = await brain().filterValues(kind as TitleKind, k, choice); drawValues(open); } else valsVp.classList.remove('open');
     }
-    const zone = layer.active, here = () => !!app.cur && app.cur.name === name;
+    const zone = layer.active;
     const tab = tabsZone.last && tabsZone.last.getAttribute('data-key');
     drawTabs();
     tabsZone.last = tab ? tabsTrack.querySelector(`[data-key="${tab}"]`) as HTMLElement | null : null;
@@ -225,7 +267,7 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
       await reload(was ? await placeOf(was.id) : -1);
     }
     if (here() && layer.active === zone && zone && zone !== app.topZone) engine.restore(layer);
-  });
+  }
 
   /** Where a title is in the chosen list now (its old place when it is gone). */
   async function placeOf(id: string): Promise<number> {
@@ -244,6 +286,7 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
       app.solidTop(false);
       if (!loaded || kind === 'mylist' && !back) {
         loaded = true;
+        staleList = staleDetails = false;
         if (kind !== 'mylist') {
           filters = await brain().filters(kind);
           const all = await brain().page(kind, {}, 0, 1);
@@ -256,6 +299,8 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
         return;
       }
       engine.restore(layer);
+      if (staleDetails) { staleDetails = false; await takeIn(); }
+      if (staleList) { staleList = false; await redraw(); }
     },
   };
 }

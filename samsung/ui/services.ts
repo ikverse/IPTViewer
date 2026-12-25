@@ -27,7 +27,7 @@ export interface HomeRow { title: string; wide: boolean; items: (PosterItem | Wi
 export interface Home { banner: BannerItem[]; rows: HomeRow[]; }
 
 export interface FilterValue { id: string; name: string; count: number; }
-export interface Filter { key: string; name: string; values: FilterValue[]; }
+export interface Filter { key: string; name: string; }
 /** chosen value per filter key; a missing key means All */
 export interface Choice { [key: string]: string; }
 export interface Page { total: number; offset: number; items: PosterItem[]; }
@@ -125,6 +125,8 @@ export interface Brain {
   channels(cat: string, c: Choice): Promise<Channel[]>;
   toggleFavourite(channelId: string): Promise<boolean>;
   filters(kind: TitleKind): Promise<Filter[]>;
+  /** One filter's values, counted among what the other chosen filters leave. */
+  filterValues(list: TitleKind | 'live', key: string, c: Choice): Promise<FilterValue[]>;
   page(kind: TitleKind, c: Choice, offset: number, limit: number): Promise<Page>;
   myList(): Promise<PosterItem[]>;
   detail(id: string): Promise<Detail>;
@@ -205,6 +207,8 @@ export interface Player {
   /** null turns subtitles off */
   setSubs(id: number | null): void;
   on(ev: PlayerEvent, fn: () => void): void;
+  /** why the last stream failed, in the player's words ("" when it gave none); never a login */
+  why(): string;
   /** a subtitle line to draw for `ms`; an empty text clears it (the contract's "subtitle" event) */
   onSubtitle(fn: (text: string, ms: number) => void): void;
 }

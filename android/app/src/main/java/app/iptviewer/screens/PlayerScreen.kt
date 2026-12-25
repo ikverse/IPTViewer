@@ -466,6 +466,8 @@ private fun ErrorBox(app: AppState, model: PlayerModel, title: String) {
         Column(Modifier.widthIn(max = 560.dp).padding(24.dp)) {
             T(title, Type.AuthTitle, maxLines = 2)
             T("${p?.title ?: ""} · the provider did not answer.", Type.Paragraph, Modifier.padding(top = 8.dp), maxLines = 3)
+            // the player's own reason (not in the mockup)
+            if (model.why.isNotEmpty()) T(model.why, Type.Sub, Modifier.padding(top = 4.dp), maxLines = 3)
             FlowRow(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Cta("Try again", { model.tryAgain() }, primary = true, focusRequester = first)
                 if (p != null && p.request.kind != PlayKind.EPISODE && p.versions.size > 1) Cta("Try another version", { model.tryAnother() })

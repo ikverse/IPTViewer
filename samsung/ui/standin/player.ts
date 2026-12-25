@@ -48,6 +48,7 @@ export function standInPlayer(): Player {
     tracks: (): Tracks => ({ audio: AUDIO, subs: SUBS, audioOn: audio, subsOn: subs }),
     setAudio(id) { audio = id; },
     setSubs(id) { subs = id; lastSub = -1; if (id === null) say('', 0); },
+    why: () => 'The stream could not be reached or the connection was lost. (preparing · PLAYER_ERROR_CONNECTION_FAILED)',
     on(e, f) { (fns[e] = fns[e] || []).push(f); },
     onSubtitle(f) { subFns.push(f); },
   };

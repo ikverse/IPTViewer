@@ -124,7 +124,8 @@ export function detailScreen(): Screen {
   }
 
   app.onChange(() => {
-    if (!d) return;
+    // hidden: `show` reads the title again anyway
+    if (!d || !app.cur || app.cur.name !== 'detail') return;
     const id = d.id;
     brain().detail(id).then(x => {
       if (!d || d.id !== id) return;

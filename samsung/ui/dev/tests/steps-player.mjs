@@ -58,4 +58,5 @@ export default async ({ open, key, hold, ev, shot, sleep, check }) => {
   await sleep(1200);
   await shot('player-09-error');
   await check('error state with Try again', `document.activeElement.textContent === 'Try again'`);
+  await check('the sentence stays, with the reason under it', `/the provider did not answer/.test(document.querySelector('.perror .meta').textContent) && /PLAYER_ERROR/.test(document.querySelector('.perror .why').textContent)`);
 };

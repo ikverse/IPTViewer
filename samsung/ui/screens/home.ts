@@ -165,7 +165,14 @@ export function homeScreen(): Screen {
     return r ? { title: r.row.title, index: r.zone.index } : null;
   }
 
+  // a change while Home is hidden is drawn once, when it is shown again
+  let stale = false;
   app.onChange(() => {
+    if (!loaded) return;
+    if (shown) redraw(); else stale = true;
+  });
+
+  function redraw() {
     const wasActive = layer.active;
     const where = focusedRow();
     brain().home().then(d => {
@@ -181,7 +188,7 @@ export function homeScreen(): Screen {
         }
       } else buildRows(null);
     });
-  });
+  }
 
   let loaded = false;
   return {
@@ -196,6 +203,7 @@ export function homeScreen(): Screen {
       }
       void back;
       engine.restore(layer);
+      if (stale) { stale = false; redraw(); }
     },
     leave() { shown = false; clearInterval(timer); },
   };

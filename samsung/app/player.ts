@@ -27,15 +27,35 @@ export type TrackPrefs = () => Promise<{ audio: string; subs: string }>;
 /** An Xtream live address: /live/<user>/<pass>/<id>.<ext>. Live streams have no length. */
 const isLive = (url: string) => /\/live\//.test(url);
 
-export function screenPlayer(p: TvPlayer, standIn: boolean, prefs: TrackPrefs): Player {
+/** What was asked for, without the address: "movie .m3u8". */
+function kindOfUrl(url: string): string {
+  const kind = /\/(live|movie|series)\//.exec(url), ext = /\.([a-z0-9]{2,5})$/i.exec(url.split("?")[0]);
+  return (kind ? kind[1] : "stream") + (ext ? " ." + ext[1].toLowerCase() : "");
+}
+
+/** The screens' player, and the last failure for Settings › Diagnostics ("" when none). */
+export interface WatchedPlayer extends Player {
+  lastFailure(): string;
+}
+
+export function screenPlayer(p: TvPlayer, standIn: boolean, prefs: TrackPrefs): WatchedPlayer {
   const fns: { [e: string]: (() => void)[] } = {};
   const fire = (e: PlayerEvent) => (fns[e] || []).forEach((f) => f());
   const subFns: ((text: string, ms: number) => void)[] = [];
   let len = 0;
   let opening = 0;
   let failed = false;
+  let reason = "", asked = "", last = "";
   /** the settings' tracks are chosen once per stream, at its first track list (as on the PC) */
   let prefsDone = true;
+
+  function fail(why: string): void {
+    failed = true;
+    reason = why;
+    const t = new Date(), two = (n: number) => (n < 10 ? "0" : "") + n;
+    last = `${two(t.getHours())}:${two(t.getMinutes())} · ${asked} · ${why || "no reason given"}`;
+    fire("error");
+  }
 
   function applyPrefs(mine: number): void {
     prefs().then((want) => {
@@ -67,10 +87,7 @@ export function screenPlayer(p: TvPlayer, standIn: boolean, prefs: TrackPrefs): 
         break;
       case "ended":
         if (ev.reason.kind === "finished") fire("ended");
-        else if (ev.reason.kind === "error" && !failed) {
-          failed = true;
-          fire("error");
-        }
+        else if (ev.reason.kind === "error" && !failed) fail(ev.reason.message);
         break;
       case "tracks":
         if (!prefsDone) {
@@ -93,12 +110,13 @@ export function screenPlayer(p: TvPlayer, standIn: boolean, prefs: TrackPrefs): 
       const mine = ++opening;
       len = length0;
       failed = false;
+      reason = "";
+      asked = kindOfUrl(url);
       prefsDone = false;
       fire("buffering");
       p.open(url, { startSeconds: start, live: isLive(url) }).catch(() => {
         if (mine !== opening || failed) return;
-        failed = true;
-        fire("error");
+        fail("");
       });
     },
     play: () => p.play(),
@@ -119,6 +137,8 @@ export function screenPlayer(p: TvPlayer, standIn: boolean, prefs: TrackPrefs): 
     },
     setAudio: (id) => p.selectAudio(id),
     setSubs: (id) => p.selectSubtitle(id),
+    why: () => reason,
+    lastFailure: () => last,
     on(e, f) {
       (fns[e] = fns[e] || []).push(f);
     },

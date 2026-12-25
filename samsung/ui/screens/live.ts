@@ -86,6 +86,8 @@ export function liveScreen(): Screen {
   let cats: Category[] = [];
   let filters: Filter[] = [];
   const choice: Choice = {};
+  /** the chosen values' names, as the filter rows show them */
+  const chosen: { [key: string]: string } = {};
   let catOn = 'fav';
   let chans: Channel[] = [];
   let catTimer = 0;
@@ -286,20 +288,23 @@ export function liveScreen(): Screen {
       size: 69, focusable: true,
       render: () => {
         const v = choice[f.key];
-        const b = h('div.cat.f', { tabindex: -1 }, [h('span.name', null, f.name), h('small', null, v ? (f.values.find(x => x.id === v) || { name: v }).name : 'All')]);
+        const b = h('div.cat.f', { tabindex: -1 }, [h('span.name', null, f.name), h('small', null, v ? chosen[f.key] || v : 'All')]);
         return bind(b, { ok: () => openFilter(f) });
       },
     }));
     catZone.setItems(items.concat(filters.length ? [head] : []).concat(frows), keep);
   }
 
-  function openFilter(f: Filter) {
+  /** The values with their counts among what the other chosen filters leave. */
+  async function openFilter(f: Filter) {
+    const values = await brain().filterValues('live', f.key, choice);
+    if (!here() || engine.top() !== layer) return; // left, or something else opened, meanwhile
     const cur = choice[f.key] || '';
-    panel.open(f.name, ([{ kind: 'opt', title: 'All', on: !cur, ok: () => { pick(f, ''); } }] as PanelItem[]).concat(f.values.map(v => ({ kind: 'opt' as const, title: v.name, side: String(v.count), on: v.id === cur, ok: () => { pick(f, v.id); } }))));
+    panel.open(f.name, ([{ kind: 'opt', title: 'All', on: !cur, ok: () => { pick(f, ''); } }] as PanelItem[]).concat(values.map(v => ({ kind: 'opt' as const, title: v.name, side: String(v.count), on: v.id === cur, ok: () => { pick(f, v.id, v.name); } }))));
   }
 
-  async function pick(f: Filter, v: string) {
-    if (v) choice[f.key] = v; else delete choice[f.key];
+  async function pick(f: Filter, v: string, label = '') {
+    if (v) { choice[f.key] = v; chosen[f.key] = label; } else delete choice[f.key];
     panel.close();
     const keep = catZone.index;
     cats = withMatches(await brain().liveCategories(choice));
@@ -371,20 +376,28 @@ export function liveScreen(): Screen {
     pHint.textContent = (d ? 'OK to watch in ' + d : 'OK to watch') + ' · Back to return';
   }
 
-  // a star changed in the player: draw the rows again, the focus staying where it was
+  const here = () => !!app.cur && app.cur.name === 'live';
+  // a change while Live TV is hidden is drawn once, when it is shown again
+  let stale = false;
   app.onChange(() => {
     if (!loaded) return;
+    if (here()) redraw(); else stale = true;
+  });
+
+  /** A star changed in the player: draw the rows again, the focus staying where it was. */
+  function redraw() {
     const keep = chStrip.index;
     // Settings › Matches may have changed: Matches comes or goes
     loadMatches().then(() => {
       if (catOn === MATCHES && !mData) { catOn = 'fav'; mPane.style.display = 'none'; chVp.style.display = ''; }
       return catOn === MATCHES ? drawMatches() : loadChannels(keep);
     }).then(refreshCounts);
-  });
+  }
 
   // the schedule or a logo arrived, or a minute passed (live now, kick-off times): draw again
   const matchesMoved = () => {
     if (!loaded) return;
+    if (!here()) { stale = true; return; }
     const on = catOn === MATCHES;
     (on ? drawMatches() : loadMatches()).then(() => {
       const shownLive = cats.length && cats[0].id === MATCHES ? cats[0].count : -1;
@@ -392,7 +405,7 @@ export function liveScreen(): Screen {
     });
   };
   brain().onMatches(matchesMoved);
-  window.setInterval(() => { if (app.cur && app.cur.name === 'live') matchesMoved(); }, 60000);
+  window.setInterval(() => { if (here()) matchesMoved(); }, 60000);
 
   let loaded = false;
   return {
@@ -413,6 +426,7 @@ export function liveScreen(): Screen {
         return;
       }
       engine.restore(layer);
+      if (stale) { stale = false; redraw(); }
     },
     leave() { panel.close(); },
   };

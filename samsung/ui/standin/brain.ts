@@ -2,7 +2,7 @@
 // every answer is a promise, lists come in pages. Its rules are simple copies of the PC's
 // (resume 5 s earlier, finished at 95%, newest first); the real ones come from Session A.
 
-import type { Brain, Provider, ProviderForm, SyncStep, SyncEnd, Home, HomeRow, PosterItem, WideItem, BannerItem, Category, Filter, Choice, Channel, Page, Detail, SearchGroup, SearchItem, PlayInfo, SkipOffer, SettingsData, TitleKind, Season, MatchCard, MatchesData } from '../services.ts';
+import type { Brain, Provider, ProviderForm, SyncStep, SyncEnd, Home, HomeRow, PosterItem, WideItem, BannerItem, Category, Filter, FilterValue, Choice, Channel, Page, Detail, SearchGroup, SearchItem, PlayInfo, SkipOffer, SettingsData, TitleKind, Season, MatchCard, MatchesData } from '../services.ts';
 import { movies, series, channels, COLORS } from './sample.ts';
 import { app } from '../app.ts';
 import type { SMovie, SSeries, SChannel } from './sample.ts';
@@ -90,8 +90,10 @@ export function standInBrain(): Brain {
     const v = valuesOf(t, k);
     return c[k] === 'Other' ? v.length === 0 : v.indexOf(c[k]) >= 0;
   });
-  function filtersFor(list: Title[]): Filter[] {
-    const out: Filter[] = [];
+  type Counted = Filter & { values: FilterValue[] };
+  const others = (c: Choice, key: string): Choice => { const o: Choice = {}; Object.keys(c).forEach(k => { if (k !== key) o[k] = c[k]; }); return o; };
+  function filtersFor(list: Title[]): Counted[] {
+    const out: Counted[] = [];
     for (const [key, name] of KEYS) {
       const counts: { [v: string]: number } = {};
       let other = 0;
@@ -107,14 +109,14 @@ export function standInBrain(): Brain {
     }
     return out;
   }
-  const chFilters = (): Filter[] => {
-    const f = (key: keyof SChannel, name: string): Filter => {
+  const chFilters = (list = channels): Counted[] => {
+    const f = (key: keyof SChannel, name: string): Counted => {
       const counts: { [v: string]: number } = {};
-      channels.forEach(c => counts[c[key] as string] = (counts[c[key] as string] || 0) + 1);
+      list.forEach(c => counts[c[key] as string] = (counts[c[key] as string] || 0) + 1);
       return { key, name, values: Object.keys(counts).sort().map(v => ({ id: v, name: v, count: counts[v] })) };
     };
     const q: { [v: string]: number } = {};
-    channels.forEach(c => c.versions.forEach(v => q[v] = (q[v] || 0) + 1));
+    list.forEach(c => c.versions.forEach(v => q[v] = (q[v] || 0) + 1));
     return [f('country', 'Country'), f('genre', 'Genre'), { key: 'quality', name: 'Quality', values: Object.keys(q).map(v => ({ id: v, name: v, count: q[v] })) }];
   };
   const chMatch = (c: SChannel, ch: Choice) => Object.keys(ch).every(k => k === 'quality' ? c.versions.indexOf(ch[k]) >= 0 : (c as any)[k] === ch[k]);
@@ -209,6 +211,12 @@ export function standInBrain(): Brain {
     toggleFavourite: id => { favs[id] = !favs[id]; return wait(favs[id]); },
 
     filters: (kind: TitleKind) => wait(filtersFor(kind === 'movie' ? movies : series)),
+    filterValues: (list: TitleKind | 'live', key: string, c: Choice) => {
+      const rest = others(c, key);
+      const all = list === 'live' ? chFilters(channels.filter(x => chMatch(x, rest))) : filtersFor((list === 'movie' ? movies as Title[] : series as Title[]).filter(t => matches(t, rest)));
+      const f = all.find(x => x.key === key);
+      return wait(f ? f.values : []);
+    },
     page: (kind: TitleKind, c: Choice, offset: number, limit: number): Promise<Page> => {
       const list = (kind === 'movie' ? movies as Title[] : series as Title[]).filter(t => matches(t, c)).sort((a, b) => b.added - a.added);
       return wait({ total: list.length, offset, items: list.slice(offset, offset + limit).map(posterOf) }, 80);

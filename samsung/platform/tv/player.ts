@@ -15,9 +15,22 @@ const POSITION_EVERY_MS = 250;
 function errorText(eventType: string): string {
   const t = String(eventType || "");
   if (/CONNECTION_FAILED|NETWORK|STREAMING/.test(t)) return "The stream could not be reached or the connection was lost.";
-  if (/NOT_SUPPORTED|INVALID_URI|UNSUPPORTED|NOT_SUPPORTED_FORMAT|NOT_SUPPORTED_FILE/.test(t)) return "The TV cannot play this stream's format.";
+  if (/NOT_?SUPPORTED|INVALID_URI|UNSUPPORTED/i.test(t)) return "The TV cannot play this stream's format.";
   if (/PERMISSION|NOT_PERMITTED/.test(t)) return "The TV did not allow this stream to play.";
   return "The stream could not be played.";
+}
+
+/** AVPlay's own name for a failure ("PLAYER_ERROR_CONNECTION_FAILED"). Only a plain name is
+ *  taken, never its free text, which may carry the address. */
+function codeOf(e: unknown): string {
+  const t = typeof e === "string" ? e : String((e && (e as { name?: unknown }).name) || "");
+  return /^[A-Za-z_]{3,60}$/.test(t) ? t : "";
+}
+
+/** Plain words, then the step that failed and AVPlay's name for it. */
+function because(step: string, e: unknown): string {
+  const code = codeOf(e);
+  return hideSecrets(`${errorText(code)} (${step}${code ? " · " + code : ""})`);
 }
 
 function trackOf(info: AVPlayTrackInfo, selected: boolean): RawTrack | null {
@@ -56,6 +69,8 @@ export function createTvPlayer(avplay: AVPlay): Player {
   let lastPositionAt = 0;
   let generation = 0;
   let suspended = false;
+  /** what `safely` caught last */
+  let caught: unknown = null;
 
   function ensureVideoObject(): void {
     if (document.getElementById("iptviewer-avplay")) return;
@@ -70,7 +85,8 @@ export function createTvPlayer(avplay: AVPlay): Player {
     try {
       fn();
       return true;
-    } catch {
+    } catch (e) {
+      caught = e;
       return false;
     }
   }
@@ -129,7 +145,7 @@ export function createTvPlayer(avplay: AVPlay): Player {
       suspended = safely(() => avplay.suspend());
     } else if (!document.hidden && suspended) {
       suspended = false;
-      if (!safely(() => avplay.restore())) end({ kind: "error", message: "The stream could not be resumed." });
+      if (!safely(() => avplay.restore())) end({ kind: "error", message: because("resuming", caught) });
     }
   });
 
@@ -145,6 +161,7 @@ export function createTvPlayer(avplay: AVPlay): Player {
       length = undefined;
       subtitlesOff = true;
       tracks = [];
+      let step = "opening";
 
       const ok = safely(() => {
         avplay.open(url);
@@ -168,7 +185,7 @@ export function createTvPlayer(avplay: AVPlay): Player {
             position = ms / 1000;
             sendPosition(false);
           },
-          onerror: (type) => gen === generation && end({ kind: "error", message: hideSecrets(errorText(type)) }),
+          onerror: (type) => gen === generation && end({ kind: "error", message: because(step, type) }),
           onevent: () => undefined,
           // AVPlay hands over each subtitle line; the screens draw it (see the contract).
           onsubtitlechange: (duration, text) => {
@@ -180,9 +197,10 @@ export function createTvPlayer(avplay: AVPlay): Player {
         avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
       });
       if (!ok) {
-        end({ kind: "error", message: "The TV cannot play this stream's format." });
+        end({ kind: "error", message: because(step, caught) });
         return Promise.resolve();
       }
+      step = "preparing";
 
       return new Promise<void>((resolve) => {
         avplay.prepareAsync(
@@ -196,8 +214,9 @@ export function createTvPlayer(avplay: AVPlay): Player {
             safely(() => avplay.setSilentSubtitle(true));
             const start = () => {
               if (gen !== generation || !open) return resolve();
+              step = "playing";
               if (!safely(() => avplay.play())) {
-                end({ kind: "error", message: "The stream could not be played." });
+                end({ kind: "error", message: because(step, caught) });
                 return resolve();
               }
               emit({ type: "loaded" });
@@ -212,8 +231,8 @@ export function createTvPlayer(avplay: AVPlay): Player {
             if (!live && position > 0) avplay.seekTo(Math.round(position * 1000), start, start);
             else start();
           },
-          () => {
-            if (gen === generation) end({ kind: "error", message: "The stream could not be opened." });
+          (e) => {
+            if (gen === generation) end({ kind: "error", message: because(step, e) });
             resolve();
           },
         );

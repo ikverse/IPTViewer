@@ -256,6 +256,7 @@ export function playerScreen(): Screen {
     const back = btn('Back', null, () => app.back());
     errBox.appendChild(h('h1', null, 'This stream isn’t playing'));
     errBox.appendChild(h('div.meta', null, `${p.title} · the provider did not answer.`));
+    if (pl().why()) errBox.appendChild(h('div.why', null, pl().why()));
     errBox.appendChild(h('div.btns', null, [again, other, back]));
     errBox.hidden = false;
     bottom.classList.add('dim');

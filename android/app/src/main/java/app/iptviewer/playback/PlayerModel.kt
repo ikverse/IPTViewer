@@ -90,6 +90,10 @@ class PlayerModel(private val app: AppState, private val scope: CoroutineScope) 
         private set
     var error by mutableStateOf<String?>(null)
         private set
+
+    /** why it failed, in the player's plain words ("" when it gave none); never an address */
+    var why by mutableStateOf("")
+        private set
     var subtitle by mutableStateOf("")
         private set
     var offer by mutableStateOf<SkipOffer?>(null)
@@ -278,14 +282,15 @@ class PlayerModel(private val app: AppState, private val scope: CoroutineScope) 
                     showControls()
                     scope.launch { save() }
                 }
-                is EndReason.Error -> failed()
+                is EndReason.Error -> failed(r.message)
                 EndReason.Stopped -> Unit
             }
         }
     }
 
-    private fun failed() {
+    private fun failed(reason: String = "") {
         buffering = false
+        why = reason
         error = "This stream isn’t playing"
         controls = true
     }

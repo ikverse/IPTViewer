@@ -417,7 +417,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .pbtn.skip:focus { background: #FF5A3C; }
 .perror { position: absolute; left: 80px; right: 80px; top: 400px; }
 .perror h1 { font-size: calc(52px * var(--f)); line-height: 71px; font-weight: 800; }
-.perror .meta { margin: 10px 0 30px; color: #D6D2CA; }
+.perror .meta { margin: 10px 0 0; color: #D6D2CA; }
+.perror .why { margin-top: 6px; font-size: calc(18px * var(--f)); color: #8E8A82; } /* the player's own reason (not in the mockup) */
+.perror .btns { margin-top: 30px; }
 .psubs { position: absolute; left: 160px; right: 160px; bottom: 90px; text-align: center; white-space: pre-line; font-size: calc(44px * var(--f)); line-height: 1.3; font-weight: 600; color: #fff;
   text-shadow: 0 0 3px #000, 0 0 3px #000, 0 2px 6px rgba(0,0,0,0.9); transition: bottom 0.25s; pointer-events: none; }
 #player:not(.hideui) .psubs { bottom: 276px; }

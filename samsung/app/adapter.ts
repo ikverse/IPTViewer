@@ -93,12 +93,7 @@ export function screenBrain(x: AdapterParts): Brain {
   }
 
   async function facetFilters(list: "live" | "movies" | "series"): Promise<Filter[]> {
-    const infos = await core.filters(list, {});
-    const values = await Promise.all(infos.map((f) => core.filterValues(list, f.facet, {})));
-    return infos.map((f, i) => ({
-      key: f.facet, name: f.facet,
-      values: values[i].map((v: FacetValue) => ({ id: v.value, name: v.label, count: v.count })),
-    }));
+    return (await core.filters(list, {})).map((f) => ({ key: f.facet, name: f.facet }));
   }
 
   const filtersOf = (c: Choice): Filters => {
@@ -228,6 +223,11 @@ export function screenBrain(x: AdapterParts): Brain {
     filters: async (kind) => {
       await ready();
       return facetFilters(kind === "movie" ? "movies" : "series");
+    },
+    filterValues: async (list, key, c) => {
+      await ready();
+      const got = await core.filterValues(list === "movie" ? "movies" : list, key as Facet, filtersOf(c));
+      return got.map((v: FacetValue) => ({ id: v.value, name: v.label, count: v.count }));
     },
     page: async (kind, c, offset, limit): Promise<Page> => {
       await ready();
