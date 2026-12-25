@@ -41,6 +41,10 @@ LG's own TV parts, in `lg/` (`docs/lg-tv.md`). `docs/features.md` lists what eac
   when the user asks, or once before a commit that bundles a large batch across several
   crates, and say so first. Closing messages state which checks ran and what they did
   not cover.
+- **Keep the build folder small.** Cargo never deletes old build files (`pc/target` reached
+  48 GB on 2026-12-25). After a large batch of PC work, run `pc/clean-builds.ps1`: over
+  15 GB it deletes the debug build, and it does nothing while a build is running. Always
+  build into the normal `target/` folders; never make extra ones such as `pc/target/ex`.
 
 ## Folders
 

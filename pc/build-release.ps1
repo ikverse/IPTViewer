@@ -12,6 +12,7 @@
   3. cargo build --release -p iptviewer   (crates/app/build.rs packs the DLL into the exe)
   4. Checks the exe is big enough to hold the DLL.
   5. Copies it to pc\dist\IPTViewer-PC.exe, the file that goes into a GitHub Release.
+  6. Runs clean-builds.ps1: deletes old debug build files if pc\target is over 15 GB.
 
   -Installer also builds the TV installer (Samsung and LG) into pc\dist\IPTViewerInstaller.exe
   (its build makes both TV apps itself, in samsung\ and lg\).
@@ -84,3 +85,8 @@ if ($Installer) {
     Copy-Item -LiteralPath $inst -Destination (Join-Path $dist "IPTViewerInstaller.exe") -Force
     Write-Host ("      pc\dist\IPTViewerInstaller.exe  {0:N1} MB" -f ((Get-Item -LiteralPath $inst).Length / 1MB)) -ForegroundColor Green
 }
+
+# 6. old debug build files, only when pc\target is over the limit; the release is already
+#    done, so a problem here is only a warning
+try { & (Join-Path $pc "clean-builds.ps1") }
+catch { Write-Host "Could not clean the old build files: $_" -ForegroundColor Yellow }
