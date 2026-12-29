@@ -316,10 +316,12 @@ export function liveScreen(): Screen {
   // Each load has a number: an older one's answer arriving late (moving fast through the
   // categories) is dropped, so the list always shows the category the focus landed on.
   let loadNo = 0;
-  async function loadChannels(keep = -1) {
+  async function loadChannels(keep = -1, id = '') {
     const mine = ++loadNo;
     const got = await brain().channels(catOn, choice);
     if (mine !== loadNo) return;
+    if (id) { const i = got.map(c => c.id).indexOf(id); if (i >= 0) keep = i; }
+    keep = Math.min(keep, got.length - 1);
     chans = got;
     // the "No favourites yet" / "No channels here" sentence of an earlier list goes
     const old = chTrack.querySelector('.empty');
@@ -341,8 +343,10 @@ export function liveScreen(): Screen {
   }
 
   async function refreshCounts() {
+    const was = cats, i = catZone.index;
     cats = withMatches(await brain().liveCategories(choice));
-    const keep = catZone.index;
+    // the same category or filter, wherever it is in the new list
+    const keep = i < 0 || i >= was.length ? i + (i < 0 ? 0 : cats.length - was.length) : Math.max(0, cats.map(c => c.id).indexOf(was[i].id));
     const active = layer.active;
     drawCats(keep);
     if (active === chZone) chZone.enter(null, null);
@@ -355,12 +359,12 @@ export function liveScreen(): Screen {
     // so a focused quality button stays where it is
     const same = !!c && !!shown && shown.id === c.id && shown.versions.join('|') === c.versions.join('|');
     shown = c;
+    if (c) pMeta.textContent = String(c.num) + ' · ' + c.catName;
     if (!c || same) return;
     pArt.innerHTML = '';
     const a = art(c.color, c.name, c.logo);
     pArt.appendChild(a);
     bind(pArt, { ok: () => { if (shown) app.go('player', { id: shown.id, list: chans.map(x => x.id) }); } });
-    pMeta.textContent = String(c.num) + ' · ' + c.catName;
     pQual.innerHTML = '';
     c.versions.forEach((v, i) => {
       const b = h('div.qbtn.f' + (i === 0 ? '.def' : ''), { tabindex: -1 }, i === 0 ? [txt('span', v), h('small', null, 'Default')] : [txt('span', v)]);
@@ -394,6 +398,33 @@ export function liveScreen(): Screen {
     }).then(refreshCounts);
   }
 
+  // after a refresh that changed the lists: the channels again, the focus and the preview on the same one
+  let seek = '', staleAll = false;
+  app.onRefreshed(async moved => {
+    if (!loaded || !moved) return;
+    seek = (await moved([seek || (shown ? shown.id : '')]))[0] || '';
+    if (here()) await renew(); else staleAll = true;
+  });
+
+  async function renew() {
+    staleAll = stale = false;
+    const to = seek;
+    seek = '';
+    // the preview keeps what it shows (and the focus on a quality) when it is the same channel
+    if (shown && to) shown.id = to; else shown = undefined;
+    filters = await brain().liveFilters();
+    Object.keys(choice).forEach(k => { if (!filters.some(f => f.key === k)) delete choice[k]; });
+    await loadMatches();
+    const now = withMatches(await brain().liveCategories(choice));
+    const listed = (l: Category[]) => l.some(c => c.id === catOn);
+    if (listed(cats) && !listed(now)) { const c = now.filter(x => x.id !== MATCHES)[0]; if (c) catOn = c.id; }
+    if (catOn === MATCHES) await drawMatches(); else await loadChannels(chStrip.index, to);
+    chZone.resume = layer.active === chZone;
+    await refreshCounts();
+    chZone.resume = layer.active === chZone;
+    if (here() && engine.top() === layer && layer.active !== app.topZone) engine.restore(layer);
+  }
+
   // the schedule or a logo arrived, or a minute passed (live now, kick-off times): draw again
   const matchesMoved = () => {
     if (!loaded) return;
@@ -425,6 +456,7 @@ export function liveScreen(): Screen {
         engine.focus(layer, chans.length ? chZone : catZone, null, null);
         return;
       }
+      if (staleAll) await renew();
       engine.restore(layer);
       if (stale) { stale = false; redraw(); }
     },

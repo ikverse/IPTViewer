@@ -116,6 +116,7 @@ fun App(services: Services, posture: Posture = Posture.Flat, exit: () -> Unit = 
             kept.app = it
         }
     }
+    androidx.compose.runtime.DisposableEffect(app) { onDispose { if (services.screens === app) services.screens = null } }
     var started by remember { mutableStateOf(savedNav != null) }
     LaunchedEffect(Unit) {
         onState(app)
@@ -200,7 +201,7 @@ private fun Frame(app: AppState) {
     val online by app.services.online.collectAsState()
     val offlineLine by produceState("", online) { if (!online) value = app.services.offlineLine() }
     val holder = rememberSaveableStateHolder()
-    val key = "${app.nav.stack.size}:${route.encode()}"
+    val key = "${app.nav.stack.size}:${app.pageKey(route)}"
     val showBar = route.bar
     val showOffline = !online && route !is Route.Player && offlineLine.isNotEmpty()
     val stage = window.wide && !route.bare

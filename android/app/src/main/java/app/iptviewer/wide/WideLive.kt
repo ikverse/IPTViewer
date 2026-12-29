@@ -5,6 +5,8 @@
 // preview) plays it; a mouse or the keys choose by pointing. Without it a tap plays at once.
 package app.iptviewer.wide
 
+import androidx.compose.runtime.LaunchedEffect
+import app.iptviewer.screens.keepFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,12 @@ fun WideLive(
     val st = LocalStage.current
     val m = st.margin
     var chosen by rememberSaveable(cat) { mutableStateOf<String?>(null) }
+    // after a refresh the preview stays on its channel
+    val seen = remember { intArrayOf(app.lists) }
+    LaunchedEffect(app.lists) {
+        if (seen[0] != app.lists) chosen = chosen?.let { app.nowAt(it) }
+        seen[0] = app.lists
+    }
     val shownId = chosen ?: paged.items.firstOrNull()?.id
     val shown = paged.items.firstOrNull { it.id == shownId }
     // the keys: Right from a channel's star onto the picture, Down onto the qualities
@@ -122,7 +130,7 @@ fun WideLive(
                         itemsIndexed(paged.items, key = { _, c -> c.id }) { _, c ->
                             val play = { app.playChannel(c.id, 0, cat) }
                             ChannelLine(
-                                c, on = st.preview && c.id == shownId,
+                                app, c, on = st.preview && c.id == shownId,
                                 onClick = { if (!st.preview || (c.id == shownId && touch) || !touch) play() else chosen = c.id },
                                 onPoint = { if (st.preview) chosen = c.id },
                                 onStar = { app.toggleFavourite(c.id, !c.fav) },
@@ -234,11 +242,11 @@ private fun PanelRow(name: String, side: String, on: Boolean, onClick: () -> Uni
 
 /** A channel (.chrow): 88 high, number, colour square, name in 800; the star beside it. */
 @Composable
-private fun ChannelLine(c: ChannelRow, on: Boolean, onClick: () -> Unit, onPoint: () -> Unit, onStar: () -> Unit, toRight: FocusRequester?, onLongClick: () -> Unit) {
+private fun ChannelLine(app: AppState, c: ChannelRow, on: Boolean, onClick: () -> Unit, onPoint: () -> Unit, onStar: () -> Unit, toRight: FocusRequester?, onLongClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(88.dp), verticalAlignment = Alignment.CenterVertically) {
         Pressable(
             onClick = onClick, onLongClick = onLongClick,
-            modifier = Modifier.weight(1f).height(88.dp).onFocusChanged { if (it.isFocused) onPoint() },
+            modifier = Modifier.keepFocus(app, "live", c.id).weight(1f).height(88.dp).onFocusChanged { if (it.isFocused) onPoint() },
             shape = RoundedCornerShape(8.dp), base = if (on) Cinema.Line else Color.Transparent, look = FocusLook.Fill,
         ) { look ->
             if (look.focused) androidx.compose.runtime.LaunchedEffect(Unit) { onPoint() }

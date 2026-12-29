@@ -243,6 +243,29 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     grid.redraw();
   }
 
+  // after a refresh that changed the lists: their length and filters again, the focus on its title
+  let seek = '', staleAll = false;
+  app.onRefreshed(async moved => {
+    if (!loaded || !moved) return;
+    const it = kind === 'mylist' ? mylist[grid.index] : cache[grid.index];
+    seek = (await moved([seek || (it ? it.id : '')]))[0] || '';
+    if (here()) await renew(); else staleAll = true;
+  });
+
+  async function renew() {
+    staleAll = staleList = staleDetails = false;
+    const to = seek;
+    seek = '';
+    if (kind === 'mylist') {
+      const i = (await brain().myList()).map(x => x.id).indexOf(to);
+      await reload(i >= 0 ? i : grid.index);
+    } else {
+      allTotal = (await brain().page(kind, {}, 0, 1)).total;
+      await takeIn(to);
+    }
+    if (here() && !total && layer.active === grid && engine.top() === layer && !engine.focus(layer, kind === 'mylist' ? app.topZone : tabsZone, null, null)) engine.restore(layer);
+  }
+
   // looked-up details are in the lists: more filter values, and a chosen filter finds more.
   // The focus stays on its title (without a filter the list is the same as before).
   app.onDetails(async () => {
@@ -250,8 +273,10 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     if (here()) await takeIn(); else staleDetails = true;
   });
 
-  async function takeIn() {
+  /** `to`: the lists are new, and the focus goes to this title. */
+  async function takeIn(to?: string) {
     filters = await brain().filters(kind as TitleKind);
+    if (to !== undefined) Object.keys(choice).forEach(k => { if (!filters.some(f => f.key === k)) delete choice[k]; });
     if (open) {
       const k = open.key;
       open = filters.filter(f => f.key === k)[0] || null;
@@ -262,7 +287,8 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
     drawTabs();
     tabsZone.last = tab ? tabsTrack.querySelector(`[data-key="${tab}"]`) as HTMLElement | null : null;
     valsZone.last = null;
-    if (Object.keys(choice).length) {
+    if (to !== undefined) await reload(to ? await placeOf(to) : grid.index);
+    else if (Object.keys(choice).length) {
       const was = cache[grid.index];
       await reload(was ? await placeOf(was.id) : -1);
     }
@@ -272,6 +298,12 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
   /** Where a title is in the chosen list now (its old place when it is gone). */
   async function placeOf(id: string): Promise<number> {
     const old = grid.index;
+    // without a filter its id says where it is
+    const n = Number(id.slice(1));
+    if (!Object.keys(choice).length) {
+      const pg = await brain().page(kind as TitleKind, choice, n, 1);
+      if (pg.items.length && pg.items[0].id === id) return n;
+    }
     for (let from = 0; ; from += 500) {
       const pg = await brain().page(kind as TitleKind, choice, from, 500);
       for (let i = 0; i < pg.items.length; i++) if (pg.items[i].id === id) return pg.offset + i;
@@ -298,6 +330,7 @@ export function libraryScreen(kind: TitleKind | 'mylist'): Screen {
         if (!engine.focus(layer, total ? grid : kind === 'mylist' ? app.topZone : tabsZone, null, null)) engine.restore(layer);
         return;
       }
+      if (staleAll) await renew();
       engine.restore(layer);
       if (staleDetails) { staleDetails = false; await takeIn(); }
       if (staleList) { staleList = false; await redraw(); }

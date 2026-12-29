@@ -62,8 +62,9 @@ import app.iptviewer.ui.layout.LocalWindow
 
 @Composable
 fun DetailScreen(app: AppState, id: Id) {
-    var season by rememberSaveable(id) { mutableStateOf<Int?>(null) }
-    val detail by produceState<Detail?>(null, id, season, app.changes) {
+    // (kept when a refresh gives the title a new id)
+    var season by rememberSaveable { mutableStateOf<Int?>(null) }
+    val detail by produceState<Detail?>(null, id, season, app.changes, app.refreshes) {
         if (app.kindOf(id) == TitleKind.SERIES) runCatching { app.services.loadEpisodes(id) }
         value = runCatching { app.brain.detail(id, season) }.getOrNull()
     }
@@ -93,7 +94,7 @@ fun DetailScreen(app: AppState, id: Id) {
             rest(app, d) { season = it }
         }
     }
-    FocusFirst(playFocus, d.id)
+    FocusFirst(playFocus)
 }
 
 @Composable
@@ -124,14 +125,14 @@ private fun LazyListScope.rest(app: AppState, d: Detail, onSeason: (Int) -> Unit
             }
         }
         items(d.episodes, key = { it.key }) { ep ->
-            EpisodeItem(ep, d.colour, app.services.leftOff(ep.key) ?: ep.picture, { app.playEpisode(ep.key) }, Modifier.padding(horizontal = 8.dp))
+            EpisodeItem(ep, d.colour, app.services.leftOff(ep.key) ?: ep.picture, { app.playEpisode(ep.key) }, Modifier.keepFocus(app, "ep", ep.key).padding(horizontal = 8.dp))
         }
         if (d.seasons.isEmpty()) item("wait") { H2("The episode list has not arrived yet.") }
     } else if (d.more.isNotEmpty()) {
         item("more") {
             HRow(d.moreTitle, "more") {
                 items(d.more, key = { it.id }) { t ->
-                    PosterTile(t, app.picture(t.id, t.poster), { app.open(t) }, { app.tileMenu = TileMenu(t.id, t.title, t.listed) }, Modifier.width(PosterWidth), onHeart = { app.heart(t.id, t.listed) })
+                    PosterTile(t, app.picture(t.id, t.poster), { app.open(t) }, { app.tileMenu = TileMenu(t.id, t.title, t.listed) }, Modifier.keepFocus(app, "more", t.id).width(PosterWidth), onHeart = { app.heart(t.id, t.listed) })
                 }
             }
         }

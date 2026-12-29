@@ -13,7 +13,7 @@ use iptviewer_ui::sample::{Catalogue, HomeRow, Kind, Station, Tags, Title};
 use slint::Image;
 
 /// Title and channel ids <-> core keys.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Ids {
     movies: Vec<String>,
     series: Vec<String>,

@@ -113,6 +113,8 @@ class RealServices(
     posterGapMs: Long = Posters.GAP_MS,
     /** how long the refresh button's tick or warning sign shows */
     refreshRestMs: Long = 3_000,
+    /** how long after the player is left a refresh it stopped runs again */
+    private val againMs: Long = 2_000,
     /** the title database packed in the app; null: no missing details are looked up */
     titles: Titles? = null,
 ) : Services {
@@ -252,6 +254,18 @@ class RealServices(
     private val syncLock = Mutex()
     private var jobNo = 0
     private var nextQuietTry = 0L
+
+    @Volatile
+    override var screens: Screens? = null
+
+    /** The background refreshes so far: a newer one takes the place of one the player stopped. */
+    private var quietNo = 0
+
+    /** A refresh stopped for the player: its lists would replace the ones it plays from, and its
+     *  downloads take the stream's bandwidth. */
+    private class StoppedForPlayer : Exception()
+
+    private fun playing() = player.isOpen() || screens?.playing == true
 
     /** the file read by the first Import press, waiting for the second */
     private var pendingImport: String? = null
@@ -619,9 +633,20 @@ class RealServices(
     private suspend fun refreshQuietly(say: Boolean): Boolean {
         val id = current ?: return false
         val opened = openNo
+        val mine = ++quietNo
         refreshButton.started()
         val end = runCatching { runSync(quiet = true) { } }.getOrElse {
             refreshButton.dropped()
+            if (it is StoppedForPlayer) {
+                scope.launch {
+                    do {
+                        while (playing()) delay(againMs / 4)
+                        delay(againMs)
+                    } while (playing())
+                    if (mine == quietNo && opened == openNo && login != null) refreshQuietly(say)
+                }
+                return false
+            }
             if (it is CancellationException) throw it
             return false
         }
@@ -686,6 +711,9 @@ class RealServices(
             step(rows + SyncStep(labels[3], if (readDone) 1 else 0, 0, waiting = !reading && !readDone))
         }
         fun stale() = mine != jobNo || id != current
+        fun stopIfPlaying() {
+            if (quiet && playing()) throw StoppedForPlayer()
+        }
         if (id != null) refreshed += id
         fun failed(net: Boolean, lists: Boolean = false): SyncState {
             if (net) online.value = network.online()
@@ -697,6 +725,7 @@ class RealServices(
             return SyncState.Failed(if (had) MSG_REFRESH_FAILED else if (lists) MSG_NO_LISTS else if (net) MSG_UNREACHABLE else MSG_UNREADABLE)
         }
         if (id == null || login == null) return@withLock SyncState.Failed(MSG_UNREACHABLE)
+        stopIfPlaying()
         show()
 
         val reqs: ProviderRequests
@@ -710,6 +739,7 @@ class RealServices(
             return@withLock if (stale()) SyncState.Failed(MSG_REFRESH_FAILED) else failed(e is PlatformException)
         }
         if (stale()) return@withLock SyncState.Failed(MSG_REFRESH_FAILED)
+        stopIfPlaying()
         check = c
         val line = runCatching { inner.providerLine(ProviderState.Checked(c)) }.getOrDefault(ProviderLine(c.accountLine, 1))
         synchronized(statuses) { statuses[id] = line }
@@ -727,6 +757,7 @@ class RealServices(
                 val ticker = launch {
                     while (isActive) {
                         delay(PROGRESS_MS)
+                        stopIfPlaying()
                         show()
                     }
                 }
@@ -749,6 +780,8 @@ class RealServices(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: StoppedForPlayer) {
+            throw e
         } catch (e: Exception) {
             return@withLock if (stale()) SyncState.Failed(MSG_REFRESH_FAILED) else failed(e is PlatformException, lists = true)
         }
@@ -757,26 +790,38 @@ class RealServices(
         show()
 
         try {
-            val sum = inner.buildCatalogue(nowSeconds())
+            val replace: suspend () -> Moved? = {
+                stopIfPlaying()
+                val sum = inner.buildCatalogue(nowSeconds())
+                if (stale()) null else {
+                    summary = sum
+                    synchronized(episodesRead) { episodesRead.clear() }
+                    // the same lists: the ids and the posters found stay
+                    if (quiet && had && !sum.changed) null else {
+                        posters.catalogueChanged();
+                        { ids: List<Id> -> inner.movedIds(ids) }
+                    }
+                }
+            }
+            val s = screens
+            if (quiet && s != null) s.replaceLists(replace) else replace()
             if (stale()) return@withLock SyncState.Failed(MSG_REFRESH_FAILED)
-            summary = sum
-            episodesRead.clear()
             readDone = true
             show()
             storage.saveCatalogue(id, inner.saveCatalogue())
             saved.get(id)?.let {
-                it.lastSynced = sum.lastSynced
+                it.lastSynced = summary?.lastSynced
                 saved.save()
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: StoppedForPlayer) {
             throw e
         } catch (e: Exception) {
             // the catalogue could not be saved on this phone: it is still used until the app ends
             if (summary == null || stale()) return@withLock failed(false)
         }
-        posters.catalogueChanged()
         publish()
-        if (quiet) noticeFlow.tryEmit(Notice.CatalogueChanged)
         scope.launch { matches.run(force = true) }
         SyncState.Done
     }
@@ -801,7 +846,7 @@ class RealServices(
         val p = current?.let { saved.get(it) } ?: return false
         val synced = p.lastSynced ?: return false
         val t = nowSeconds()
-        if (login == null || syncLock.isLocked || t - synced < DAILY || t < nextQuietTry || player.isOpen() || !network.online()) return false
+        if (login == null || syncLock.isLocked || t - synced < DAILY || t < nextQuietTry || playing() || !network.online()) return false
         return refreshQuietly(say = false)
     }
 

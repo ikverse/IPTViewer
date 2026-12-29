@@ -5,6 +5,10 @@
 // saved for when the system ends the app in the background.
 package app.iptviewer
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
+import app.iptviewer.services.Screens
+import app.iptviewer.services.Moved
 import android.os.Bundle
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -69,7 +73,7 @@ class AppState(
     val scope: CoroutineScope,
     /** leaves the app (Back twice on Home) */
     private val exit: () -> Unit = {},
-) {
+) : Screens {
     val brain get() = services.brain
 
     /** Bumped after anything that changes what screens show (My list, history, sync): they load again. */
@@ -78,6 +82,89 @@ class AppState(
 
     fun changed() {
         changes++
+    }
+
+    // ------------------------------------------------------------------ a refresh in the background
+
+    /** Goes up when a refresh changed the lists: the ids are new, the lists are read again. */
+    var lists by mutableIntStateOf(0)
+        private set
+
+    /** Goes up after every refresh, also one that found nothing new: Home, title pages and Settings load again. */
+    var refreshes by mutableIntStateOf(0)
+        private set
+
+    /** the lists are being replaced now; done with where the ids went */
+    @Volatile
+    private var swap: CompletableDeferred<Moved?>? = null
+    private var moved: Moved? = null
+
+    /** the tile, row or episode with the keys' focus ("place|id"), and the one to give it back to after a refresh */
+    var focused: String? = null
+    var refocus by mutableStateOf<String?>(null)
+
+    /** the title pages open during a refresh keep their place on the screen under their new id */
+    private var pages: Map<Id, String> = emptyMap()
+
+    init {
+        services.screens = this
+    }
+
+    override val playing: Boolean get() = nav.stack.lastOrNull() is Route.Player
+
+    override suspend fun replaceLists(work: suspend () -> Moved?) {
+        val done = CompletableDeferred<Moved?>()
+        swap = done
+        var m: Moved? = null
+        try {
+            m = work()
+            // on the screens' own thread
+            withContext(scope.coroutineContext.minusKey(Job)) {
+                if (m != null) follow(m)
+                refreshes++
+            }
+        } finally {
+            swap = null
+            done.complete(m)
+        }
+    }
+
+    private suspend fun follow(m: Moved) {
+        moved = m
+        val open = nav.stack.filterIsInstance<Route.Detail>().map { it.id }.distinct()
+        val spot = focused
+        val back = returnTo
+        val ids = runCatching { m(open + listOf(spot?.substringAfter('|') ?: "", back ?: "")) }.getOrNull() ?: List(open.size + 2) { null }
+        val to = open.zip(ids).toMap()
+        // menus name their title by the old id
+        tileMenu = null
+        channelMenu = null
+        confirm = null
+        pages = open.mapNotNull { o -> to[o]?.let { it to pageKey(Route.Detail(o)) } }.toMap()
+        lists++
+        nav.follow(to)
+        returnTo = ids[open.size + 1]
+        refocus = ids[open.size]?.let { spot!!.substringBefore('|') + "|" + it }
+    }
+
+    /** What a screen's own state (its scroll place, its season) is kept under. */
+    fun pageKey(route: Route): String = when {
+        route !is Route.Detail -> route.encode()
+        else -> pages[route.id] ?: "detail|$lists|${route.id}"
+    }
+
+    /** Where an id of the lists before the last refresh is now; null when it is gone. */
+    suspend fun nowAt(id: Id): Id? = moved?.let { m -> runCatching { m(listOf(id)).firstOrNull() }.getOrNull() }
+
+    /** Opens a title or channel; while the lists are being replaced, once they are in, at its new id. */
+    private fun whenIn(id: Id, open: (Id) -> Unit) {
+        val wait = swap ?: return open(id)
+        val from = nav.current
+        scope.launch {
+            val m = wait.await()
+            val to = if (m == null) id else runCatching { m(listOf(id)).firstOrNull() }.getOrNull() ?: return@launch
+            if (nav.current::class == from::class) open(to)
+        }
     }
 
     /** Goes up when IMDb ratings arrive while the app is open: tiles without one ask for it. */
@@ -179,10 +266,10 @@ class AppState(
 
     // ------------------------------------------------------------------ going places
 
-    fun open(tile: Tile) = nav.go(Route.Detail(tile.id))
-    fun openId(id: Id) = nav.go(Route.Detail(id))
+    fun open(tile: Tile) = openId(tile.id)
+    fun openId(id: Id) = whenIn(id) { nav.go(Route.Detail(it)) }
 
-    fun play(request: PlayRequest) = nav.go(Route.Player(request))
+    fun play(request: PlayRequest) = whenIn(request.id) { nav.go(Route.Player(request.copy(id = it))) }
 
     fun playMovie(id: Id) = play(PlayRequest(PlayKind.MOVIE, id))
     fun playEpisode(key: PosKey) = play(PlayRequest(PlayKind.EPISODE, key))

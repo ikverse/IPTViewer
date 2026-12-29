@@ -3,6 +3,7 @@
 // is the same grid without filters.
 package app.iptviewer.screens
 
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,23 +56,32 @@ private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) {
 fun LibraryScreen(app: AppState, listName: String) {
     val fs = app.filters.getValue(listName)
     val chosen = fs.chosen
-    val filters by produceState(emptyList<FilterInfo>(), listName, chosen, app.detailsIn) {
+    val filters by produceState(emptyList<FilterInfo>(), listName, chosen, app.detailsIn, app.lists) {
         value = runCatching { app.brain.filters(listName, chosen) }.getOrDefault(emptyList())
         fs.keepOnly(value.map { it.facet })
     }
-    val values by produceState(emptyList<FacetValue>(), listName, fs.open, chosen) {
+    val values by produceState(emptyList<FacetValue>(), listName, fs.open, chosen, app.lists) {
         val f = fs.open
         // without a filter the list stays the same, so it is not loaded again
         if (f != null) app.takeDetails(again = chosen.isNotEmpty())
         value = if (f == null) emptyList() else runCatching { app.brain.filterValues(listName, f, chosen) }.getOrDefault(emptyList())
     }
-    val all by produceState(-1, listName, app.changes) {
+    val all by produceState(-1, listName, app.changes, app.lists) {
         val s = runCatching { app.brain.summary() }.getOrNull()
         value = if (listName == Lists.MOVIES) s?.movies ?: -1 else s?.series ?: -1
     }
     val paged = remember(listName, chosen) { Paged(120) { from, count -> app.brain.titles(listName, chosen, from, count) } }
-    LaunchedEffect(paged, app.changes) { paged.reset() }
     val grid = rememberLazyGridState()
+    val seen = remember { intArrayOf(app.lists) }
+    LaunchedEffect(paged, app.changes, app.lists) {
+        // after a refresh the title at the top of the view stays there (the head is item 0)
+        val at = grid.firstVisibleItemIndex - 1
+        val top = if (seen[0] != app.lists) paged.items.getOrNull(at)?.let { app.nowAt(it.id) } else null
+        seen[0] = app.lists
+        paged.refresh()
+        val now = if (top == null) -1 else paged.items.indexOfFirst { it.id == top }
+        if (now >= 0 && now != at) grid.scrollToItem(now + 1, grid.firstVisibleItemScrollOffset)
+    }
     LaunchedEffect(paged, grid) {
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { paged.near(it) }
     }
@@ -115,7 +125,7 @@ fun GridTile(app: AppState, t: Tile) {
 
 @Composable
 fun MyListScreen(app: AppState) {
-    val tiles by produceState<List<Tile>?>(null, app.changes) { value = runCatching { app.brain.myList() }.getOrDefault(emptyList()) }
+    val tiles by produceState<List<Tile>?>(null, app.changes, app.lists) { value = runCatching { app.brain.myList() }.getOrDefault(emptyList()) }
     if (LocalWindow.current.wide) {
         WideMyList(app, tiles, rememberLazyGridState())
         return
@@ -151,7 +161,8 @@ fun Modifier.layoutWide(by: Dp): Modifier = this.layout { measurable, constraint
  */
 @Composable
 fun Modifier.returnFocus(app: AppState, id: Id): Modifier {
-    if (app.returnTo != id) return this
+    val kept = this.keepFocus(app, "grid", id)
+    if (app.returnTo != id) return kept
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     val kb = keyboardMode()
     LaunchedEffect(Unit) {
@@ -159,5 +170,25 @@ fun Modifier.returnFocus(app: AppState, id: Id): Modifier {
         if (kb) runCatching { fr.requestFocus() }
         app.returnTo = null
     }
-    return this.then(Modifier.focusRequester(fr))
+    return kept.then(Modifier.focusRequester(fr))
+}
+
+/**
+ * The keys' focus follows its title or channel through a refresh that moved it: [place] tells
+ * two tiles of one title apart (Home's rows).
+ */
+@Composable
+fun Modifier.keepFocus(app: AppState, place: String, id: Id): Modifier {
+    val spot = "$place|$id"
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (app.refocus == spot) LaunchedEffect(spot) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { fr.requestFocus() }
+        app.refocus = null
+    }
+    return this.then(
+        Modifier.focusRequester(fr).onFocusChanged {
+            if (it.hasFocus) app.focused = spot else if (app.focused == spot) app.focused = null
+        },
+    )
 }

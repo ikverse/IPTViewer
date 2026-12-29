@@ -145,6 +145,7 @@ impl Brain {
             // catalogue
             "buildCatalogue" => st.build_catalogue(whole(a, 0)),
             "summary" => st.summary(),
+            "movedIds" => st.moved_ids(arg(a, 0)),
             // browsing
             "home" => st.home(whole(a, 0)),
             "liveCategories" => st.live_categories(arg(a, 0)),

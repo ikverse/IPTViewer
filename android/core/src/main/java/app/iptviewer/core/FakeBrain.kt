@@ -642,6 +642,8 @@ class FakeBrain(private val latencyMs: Long = 0) : Brain {
     override suspend fun detailsStop() = Unit
     override suspend fun detailsFill() = Unit
     override suspend fun detailsLines(doing: String): List<String> = emptyList()
+    override suspend fun movedIds(ids: List<Id>): List<Id?> = ids
+
     override suspend fun badges(ids: List<Id>): List<List<String>> = ids.map { listOf("", "") }
 
     // ------------------------------------------------------------------ settings

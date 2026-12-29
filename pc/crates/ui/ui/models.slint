@@ -13,6 +13,9 @@ export struct PosterVM {
     has-poster: bool,
     // `poster` is the tiles' copy with round corners (no clip needed)
     rounded: bool,
+    // the coloured tile with its soft shapes and round corners, ready made: shown while
+    // there is no poster (2026-12-28)
+    blank: image,
     // the IMDb badge: "8.8" and "2.1M", empty when the title has no rating
     imdb: string,
     votes: string,

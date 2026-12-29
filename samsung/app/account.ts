@@ -12,6 +12,7 @@ import type { AccountCheck, Brain, CatalogueSummary, ListAction, Login, Provider
 import type { Platform as TvPlatform } from "../contract/platform";
 import type { Provider, ProviderForm, SyncEnd, SyncStep } from "../ui/services.ts";
 import { app, toast } from "../ui/app.ts";
+import type { Moved } from "../ui/app.ts";
 import type { ScreenPlatform } from "./platform";
 import { DETAILS_KEY } from "./details";
 import { Providers } from "./providers";
@@ -58,6 +59,9 @@ function isNetwork(e: unknown): boolean {
 
 export type OpenResult = "home" | "sync" | "signin";
 
+/** The screens no refresh starts on by itself. */
+const AWAY = ["sync", "signin", "providers", "expired", "player"];
+
 export class Account {
   /** the open provider's id */
   current: string | null = null;
@@ -79,6 +83,11 @@ export class Account {
   private jobNo = 0;
   private job: "sync" | "quiet" | null = null;
   private nextQuietTry = 0;
+  /** a refresh stopped because the player was opened: it runs again once the player is left */
+  private again: { id: string; say: boolean } | null = null;
+  private againTimer = 0;
+  /** goes up when the ids may name other titles: another provider's lists, or changed ones */
+  listsNo = 0;
   private listeners: (() => void)[] = [];
   /** a provider was added, renamed, edited or removed: the IPTViewer account syncs it */
   onEdited: () => void = () => undefined;
@@ -91,7 +100,9 @@ export class Account {
     private readonly tv: TvPlatform,
     private readonly screen: ScreenPlatform,
     readonly providers: Providers,
-  ) {}
+  ) {
+    app.onShow(() => this.resume());
+  }
 
   hasLogin(): boolean {
     return !!this.login;
@@ -133,6 +144,8 @@ export class Account {
     this.check = null;
     this.summary = null;
     this.episodesRead.clear();
+    this.again = null;
+    this.listsNo++;
     this.screen.providerUnreachable(false);
     let loaded!: () => void;
     this.ready = new Promise<void>((r) => (loaded = r));
@@ -406,6 +419,7 @@ export class Account {
    *  viewer, so it ends with a toast (and an ended account opens the expired screen). */
   private async runSync(step: (steps: SyncStep[]) => void, quiet: boolean, say = false): Promise<SyncEnd> {
     const mine = ++this.jobNo;
+    this.again = null;
     this.job = quiet ? "quiet" : "sync";
     if (quiet) app.refreshState("busy");
     let good = false;
@@ -431,6 +445,18 @@ export class Account {
       return e;
     };
     if (!id || !this.login) return end("failed");
+    // the lists are never replaced while something plays (its ids are the old lists'), and the
+    // downloads would take the stream's bandwidth: the refresh stops and runs again afterwards
+    let paused = false;
+    const playing = () => paused || (paused = quiet && !!app.cur && app.cur.name === "player");
+    const pause = (): SyncEnd => {
+      this.job = null;
+      app.refreshState("idle");
+      this.again = { id, say };
+      this.resume();
+      return "ok";
+    };
+    if (playing()) return pause();
     show();
 
     let reqs: ProviderRequests;
@@ -441,9 +467,11 @@ export class Account {
       check = await this.brain.readAccount(text, tzOffset());
     } catch (e) {
       if (stale()) return end("failed");
+      if (playing()) return pause();
       return end(this.failed(quiet, had, isNetwork(e)));
     }
     if (stale()) return end("failed");
+    if (playing()) return pause();
     this.check = check;
     if (check.state === "expired") {
       if (!quiet) return end("expired");
@@ -500,9 +528,9 @@ export class Account {
       let text: string | null = await this.tv.network.getText(l.url, {
         timeoutMs: LIST_MS,
         signal: stop.signal,
-        onBytes: (n) => { bytes[l.action] = n; progress(); },
+        onBytes: (n) => { bytes[l.action] = n; if (playing()) stop.abort(); progress(); },
       });
-      if (failure || stale()) return;
+      if (failure || stale() || playing()) return;
       const mine = reading.then(() => this.brain.readList(l.action, text as string));
       reading = mine.catch(() => undefined);
       const n = await mine;
@@ -514,7 +542,7 @@ export class Account {
       show();
     };
     const worker = async () => {
-      while (next < lists.length && !failure && !stale()) {
+      while (next < lists.length && !failure && !stale() && !playing()) {
         const l = lists[next++];
         try {
           await one(l);
@@ -522,7 +550,7 @@ export class Account {
           if (!failure) failure = { e };
           stop.abort();
         }
-        if (stale()) stop.abort();
+        if (stale() || playing()) stop.abort();
       }
     };
     show();
@@ -531,22 +559,31 @@ export class Account {
       stop.abort();
       return end("failed");
     }
+    if (playing()) return pause();
     if (failure) return end(this.failed(quiet, had, isNetwork((failure as { e: unknown }).e)));
     steps[3].waiting = false;
     show();
 
     try {
-      const sum = await this.brain.buildCatalogue(nowSecs());
+      const replace = async (): Promise<Moved | null> => {
+        const sum = await this.brain.buildCatalogue(nowSecs());
+        if (stale()) return null;
+        this.summary = sum;
+        this.episodesRead.clear();
+        if (quiet && had && sum.changed === false) return null;
+        this.listsNo++;
+        return (ids) => this.brain.movedIds(ids);
+      };
+      if (quiet) await app.replaceLists(replace);
+      else await replace();
       if (stale()) return end("failed");
-      this.summary = sum;
-      this.episodesRead.clear();
       steps[3].done = 1;
       show();
       const bytes = await this.brain.saveCatalogue();
       await this.tv.storage.save(id, "catalogue", bytes);
       const p = this.providers.get(id);
       if (p) {
-        p.lastSynced = sum.lastSynced;
+        p.lastSynced = this.summary ? this.summary.lastSynced : p.lastSynced;
         await this.providers.save();
       }
     } catch (e) {
@@ -556,9 +593,20 @@ export class Account {
     }
     if (stale()) return end("failed");
     this.screen.providerUnreachable(false);
-    if (quiet) app.changed();
     good = true;
     return end("ok");
+  }
+
+  /** Runs a refresh the player stopped, a moment after the player was left. */
+  private resume(): void {
+    clearTimeout(this.againTimer);
+    if (!this.again) return;
+    this.againTimer = window.setTimeout(() => {
+      const a = this.again;
+      if (!a || this.job || a.id !== this.current || !this.login) return;
+      if (AWAY.indexOf(app.cur ? app.cur.name : "") >= 0) return; // the next screen shown asks again
+      this.runSync(() => undefined, true, a.say).catch(() => undefined);
+    }, 2000);
   }
 
   /** A sync ended without a new catalogue; the saved one stays. */
@@ -586,7 +634,7 @@ export class Account {
     const t = nowSecs();
     if (!p || !p.lastSynced || !this.login || this.job || t - p.lastSynced < DAILY || t < this.nextQuietTry) return;
     const on = app.cur ? app.cur.name : "";
-    if (["sync", "signin", "providers", "expired", "player"].indexOf(on) >= 0) return;
+    if (AWAY.indexOf(on) >= 0) return;
     this.runSync(() => undefined, true).catch(() => undefined);
   }
 

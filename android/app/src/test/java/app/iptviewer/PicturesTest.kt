@@ -1,6 +1,16 @@
 package app.iptviewer
 
 import android.graphics.Bitmap
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertEquals
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import app.iptviewer.services.Services
+import app.iptviewer.core.Page
+import app.iptviewer.core.Filters
+import app.iptviewer.core.Brain
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -181,6 +191,71 @@ class PicturesTest {
         shoot("phone-412x915", 412, 915, refreshScenes)
         shoot("tablet-1280x800", 1280, 800, refreshScenes)
     }
+
+    /** The fakes, with one film and one channel added above all others once [added]: every id moves by one. */
+    private class Growing(val fake: FakeServices) : Services by fake {
+        var added = false
+
+        private fun <T> grow(page: Page<T>, from: Int, id: (T) -> String, with: (T, String) -> T): Page<T> {
+            if (!added || page.items.isEmpty()) return page
+            val moved = page.items.map { with(it, up(id(it))!!) }
+            val new = with(page.items[0], id(page.items[0]).replace(Regex("[0-9]+"), "0"))
+            return Page(from, if (from == 0) listOf(new) + moved else moved, page.total + 1)
+        }
+
+        fun up(id: String): String? = Regex("[0-9]+").replace(id) { (it.value.toInt() + 1).toString() }
+
+        override val brain: Brain = object : Brain by fake.brain {
+            override suspend fun titles(list: String, chosen: Filters, from: Int, count: Int) =
+                grow(fake.brain.titles(list, chosen, from, count), from, { it.id }, { t, id -> t.copy(id = id) })
+            override suspend fun channels(category: String, filters: Filters, from: Int, count: Int) =
+                grow(fake.brain.channels(category, filters, from, count), from, { it.id }, { c, id -> c.copy(id = id) })
+        }
+    }
+
+    /** A refresh that adds an item above the others, on the real screens with a remote: the focus stays on its title. */
+    private fun keeps(w: Int, h: Int, start: Route, place: String, downs: Int) {
+        RuntimeEnvironment.setQualifiers("w${w}dp-h${h}dp-" + (if (w > h) "land" else "port") + "-xhdpi")
+        val services = Growing(FakeServices(startAt = start, syncStepMs = 300))
+        var app: AppState? = null
+        compose.mainClock.autoAdvance = false
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(ComponentActivity::class.java).use { sc ->
+            sc.onActivity { act ->
+                act.setContent {
+                    CompositionLocalProvider(LocalForceKeyboard provides true, LocalClock provides CLOCK) {
+                        App(services, onState = { app = it; it.liveCategory = "All" })
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(600)
+            val a = app!!
+            fun press(k: Key) {
+                compose.onRoot().performKeyInput { pressKey(k) }
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+            }
+            // to the first item (a wide Live TV has its categories on the left), then further down
+            for (k in List(8) { Key.DirectionDown } + Key.DirectionRight + List(20) { Key.Tab }) if (a.focused == null) press(k)
+            repeat(downs) { press(Key.DirectionDown) }
+            val spot = a.focused
+            assertNotNull("the keys are on an item ($w, $start)", spot)
+            assertEquals(place, spot!!.substringBefore('|'))
+            sc.onActivity {
+                services.added = true
+                CoroutineScope(Dispatchers.Unconfined).launch { a.replaceLists { { ids -> ids.map { services.up(it) } } } }
+            }
+            repeat(10) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+            assertEquals(1, a.lists)
+            assertNull("the focus was given back", a.refocus)
+            assertEquals(place + "|" + services.up(spot.substringAfter('|')), a.focused)
+        }
+    }
+
+    @Test fun aRefreshKeepsTheFocusMoviesPhone() = keeps(412, 915, Route.Movies, "grid", 1)
+    @Test fun aRefreshKeepsTheFocusMoviesWide() = keeps(1280, 800, Route.Movies, "grid", 1)
+    @Test fun aRefreshKeepsTheFocusLivePhone() = keeps(412, 915, Route.Live, "live", 3)
+    @Test fun aRefreshKeepsTheFocusLiveWide() = keeps(1280, 800, Route.Live, "live", 3)
 
     @Test
     fun tabletop() {

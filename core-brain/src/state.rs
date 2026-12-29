@@ -61,6 +61,59 @@ struct Ready {
     index: OnceCell<SearchIndex>,
 }
 
+/// Writes nowhere and keeps the 64-bit FNV-1a hash of what was written: the same bytes give
+/// the same number in every build of the app.
+struct Print(u64);
+
+impl std::io::Write for Print {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        for &x in b {
+            self.0 = (self.0 ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a catalogue holds as one number, to tell whether a refresh brought anything new. Taken
+/// from a catalogue just built: before its sync time and before looked-up details go in.
+fn fingerprint(cat: &Catalog) -> Option<u64> {
+    let mut p = Print(0xcbf2_9ce4_8422_2325);
+    serde_json::to_writer(&mut p, cat).ok()?;
+    Some(p.0)
+}
+
+/// Where the titles were in the catalogue before the open one: a number per key, by place
+/// (the keys themselves would take megabytes).
+#[derive(Default)]
+struct Before {
+    movies: Vec<u64>,
+    series: Vec<u64>,
+    channels: Vec<u64>,
+}
+
+fn key_number(key: &str) -> u64 {
+    let mut p = Print(0xcbf2_9ce4_8422_2325);
+    let _ = std::io::Write::write(&mut p, key.as_bytes());
+    p.0
+}
+
+impl Before {
+    fn new(cat: &Catalog) -> Before {
+        Before {
+            movies: cat.movies.iter().map(|t| key_number(&t.key)).collect(),
+            series: cat.series.iter().map(|t| key_number(&t.key)).collect(),
+            channels: cat.channels.iter().map(|c| key_number(&c.key)).collect(),
+        }
+    }
+}
+
+fn place<'a>(mut keys: impl Iterator<Item = &'a str>, number: u64) -> Option<usize> {
+    keys.position(|k| key_number(k) == number)
+}
+
 impl Ready {
     fn index(&self) -> &SearchIndex {
         self.index.get_or_init(|| SearchIndex::new(&self.cat))
@@ -73,6 +126,10 @@ pub struct State {
     /// the lists read since the last build
     lists: ProviderLists,
     ready: Option<Ready>,
+    /// the open catalogue's fingerprint (None: saved before there were any)
+    print: Option<u64>,
+    /// the catalogue before the last refresh that changed something (see `moved_ids`)
+    before: Option<Before>,
     /// the open provider's watch state, My list, favourites and marks
     pub(crate) lib: MemLibrary,
     /// the shared settings
@@ -364,16 +421,46 @@ impl State {
         Ok(json!(count))
     }
 
+    /// The summary says whether anything `changed` against the catalogue open before.
     pub fn build_catalogue(&mut self, now: i64) -> Out {
         let lists = std::mem::take(&mut self.lists);
         // the old catalogue goes first, so the new one is built in its memory (calls wait
         // for the build anyway)
-        self.ready = None;
+        let before = self.ready.take().map(|r| Before::new(&r.cat));
         self.pages.replace(None);
         let mut cat = Catalog::build(&lists);
         drop(lists);
+        let print = fingerprint(&cat);
+        // details waiting to go in change the lists too
+        let changed = before.is_none() || print.is_none() || print != self.print || self.unfilled;
         cat.last_synced = Some(now);
-        Ok(self.set_ready(cat))
+        let mut sum = self.set_ready(cat);
+        self.print = print;
+        self.before = if changed { before } else { None };
+        sum["changed"] = json!(changed);
+        Ok(sum)
+    }
+
+    /// Where these ids of the catalogue before the last refresh are now: the same title's or
+    /// channel's id, or null when it is gone. A position key ("s3:2:5") keeps its episode. When
+    /// the refresh changed nothing they are the same.
+    pub fn moved_ids(&self, ids: &Value) -> Out {
+        let r = self.ready()?;
+        let ids: Vec<&str> = ids.as_array().map(|a| a.iter().map(|v| v.as_str().unwrap_or("")).collect()).unwrap_or_default();
+        let Some(b) = &self.before else { return Ok(json!(ids)) };
+        let moved = |id: &str| -> Option<String> {
+            let (head, rest) = match id.find(':') {
+                Some(i) => id.split_at(i),
+                None => (id, ""),
+            };
+            let (kind, i) = ids::parse(head)?;
+            Some(match kind {
+                Kind::Movie => ids::movie_id(place(r.cat.movies.iter().map(|t| t.key.as_str()), *b.movies.get(i)?)?),
+                Kind::Series => ids::series_id(place(r.cat.series.iter().map(|t| t.key.as_str()), *b.series.get(i)?)?),
+                Kind::Live => ids::channel_id(place(r.cat.channels.iter().map(|c| c.key.as_str()), *b.channels.get(i)?)?),
+            } + rest)
+        };
+        Ok(json!(ids.into_iter().map(moved).collect::<Vec<_>>()))
     }
 
     pub fn save_catalogue(&self) -> Result<Vec<u8>, Fail> {
@@ -381,6 +468,8 @@ impl State {
         struct Saving<'a> {
             format: &'a str,
             version: i64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            print: Option<u64>,
             catalog: &'a Catalog,
         }
         /// Counts the bytes written, to size the buffer once.
@@ -395,7 +484,7 @@ impl State {
             }
         }
         let r = self.ready()?;
-        let saving = Saving { format: CATALOGUE_FORMAT, version: CATALOGUE_VERSION, catalog: &r.cat };
+        let saving = Saving { format: CATALOGUE_FORMAT, version: CATALOGUE_VERSION, print: self.print, catalog: &r.cat };
         // written straight from the catalogue into a buffer of the exact size (a growing
         // buffer would double up to 32 MB, copying as it goes)
         let mut n = Count(0);
@@ -410,6 +499,9 @@ impl State {
         struct Saved {
             format: String,
             version: i64,
+            /// not in catalogues saved before 2026-12-29
+            #[serde(default)]
+            print: Option<u64>,
             catalog: Catalog,
         }
         // The catalogue takes about twice the saved bytes: take that memory in one step
@@ -419,8 +511,13 @@ impl State {
         let saved = serde_json::from_slice::<Saved>(&bytes);
         // the bytes go before anything else is made, which can use their memory
         drop(bytes);
+        self.before = None;
+        self.print = None;
         match saved {
-            Ok(sv) if sv.format == CATALOGUE_FORMAT && sv.version == CATALOGUE_VERSION => Ok(self.set_ready(sv.catalog)),
+            Ok(sv) if sv.format == CATALOGUE_FORMAT && sv.version == CATALOGUE_VERSION => {
+                self.print = sv.print;
+                Ok(self.set_ready(sv.catalog))
+            }
             _ => Ok(Value::Null),
         }
     }

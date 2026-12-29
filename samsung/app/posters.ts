@@ -32,7 +32,7 @@ export class Posters {
   private loading: Promise<void> = Promise.resolve();
   private saveTimer = 0;
   private listeners: ((id: string, url: string) => void)[] = [];
-  private catalogue: unknown = null;
+  private lists = -1;
 
   constructor(private readonly core: Brain, private readonly tv: TvPlatform, private readonly account: Account) {}
 
@@ -46,9 +46,9 @@ export class Posters {
 
   /** Follow the open provider: its saved posters are read, the queue of the last one goes. */
   private follow(): void {
-    // after a sync the ids change: wishes still waiting are dropped (the tiles ask again)
-    if (this.account.summary !== this.catalogue) {
-      this.catalogue = this.account.summary;
+    // new lists have new ids: wishes still waiting are dropped (the tiles ask again)
+    if (this.account.listsNo !== this.lists) {
+      this.lists = this.account.listsNo;
       this.queue = [];
       this.seen = {};
     }

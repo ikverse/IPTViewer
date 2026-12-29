@@ -211,12 +211,14 @@ export component LiveScreen inherits Rectangle {
         pad-left: 12px;
         pad-right: 12px;
         pad-bottom: 60px;
+        if Vm.live-pad-top > 0: Rectangle { height: Vm.live-pad-top; }
         for r in Vm.live-rows: Rectangle {
             height: 88px;
             // `.chwrap`: 1fr | 72px, gap 8
             ChanRow { x: 0; y: 0; width: parent.width - 80px; vm: r; fid: r.fid; zone: "live/list"; }
             FavButton { x: parent.width - 72px; y: (88px - 64px) / 2; fid: r.fav-fid; zone: "live/list"; on: r.fav; }
         }
+        if Vm.live-pad-bottom > 0: Rectangle { height: Vm.live-pad-bottom; }
         if Vm.live-empty != "": VerticalLayout {
             padding-top: 24px;
             Text { text: Vm.live-empty; font-size: 24px * T.ts; height: self.preferred-height > 40px * T.ts ? self.preferred-height : 32.4px * T.ts; vertical-alignment: center; wrap: word-wrap; color: T.muted; }

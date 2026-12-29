@@ -128,6 +128,7 @@ pub struct Title {
     pub imdb: Option<Rating>,
 }
 
+#[derive(Clone)]
 pub struct Catalogue {
     pub stations: Vec<Station>,
     pub movies: Vec<Title>,

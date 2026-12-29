@@ -75,10 +75,12 @@ const bytes = await brain.saveCatalogue();
 ok(bytes instanceof Uint8Array && bytes.length > 100, "catalogue bytes");
 ok(!new TextDecoder().decode(bytes).includes(LOGIN.password), "no password in the saved catalogue");
 ok(!new TextDecoder().decode(bytes).includes(LOGIN.username + "/"), "no login in the saved catalogue");
-eq(await brain.loadCatalogue(bytes.slice()), sum, "catalogue loads back");
+const { changed, ...kept } = sum; // only a build says whether the lists changed
+eq(changed, true, "the first catalogue is a new one");
+eq(await brain.loadCatalogue(bytes.slice()), kept, "catalogue loads back");
 eq(await brain.loadCatalogue(new TextEncoder().encode('{"format":"other"}')), null, "unknown catalogue bytes");
 const handed = bytes.slice();
-eq(await brain.loadCatalogue(handed), sum, "and again");
+eq(await brain.loadCatalogue(handed), kept, "and again");
 eq(handed.byteLength, 0, "the loaded bytes were handed over, not copied");
 
 // ---- browsing

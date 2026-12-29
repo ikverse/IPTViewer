@@ -51,14 +51,14 @@ import app.iptviewer.ui.layout.LocalWindow
 fun LiveScreen(app: AppState) {
     val fs = app.filters.getValue(Lists.LIVE)
     val chosen = fs.chosen
-    val cats by produceState(emptyList<LiveCategory>(), chosen, app.changes) {
+    val cats by produceState(emptyList<LiveCategory>(), chosen, app.changes, app.lists) {
         value = runCatching { app.brain.liveCategories(chosen) }.getOrDefault(emptyList())
     }
-    val filters by produceState(emptyList<FilterInfo>(), chosen) {
+    val filters by produceState(emptyList<FilterInfo>(), chosen, app.lists) {
         value = runCatching { app.brain.filters(Lists.LIVE, chosen) }.getOrDefault(emptyList())
         fs.keepOnly(value.map { it.facet })
     }
-    val values by produceState(emptyList<FacetValue>(), fs.open, chosen) {
+    val values by produceState(emptyList<FacetValue>(), fs.open, chosen, app.lists) {
         val f = fs.open
         value = if (f == null) emptyList() else runCatching { app.brain.filterValues(Lists.LIVE, f, chosen) }.getOrDefault(emptyList())
     }
@@ -70,8 +70,22 @@ fun LiveScreen(app: AppState) {
     val cat = app.liveCategory
     val matches = if (matchesOn) rememberMatches(app, if (cat == "Matches") app.matchesFilter else "All") else null
     val paged = remember(cat, chosen) { Paged(200) { from, count -> app.brain.channels(cat, chosen, from, count) } }
-    LaunchedEffect(paged, app.changes) { paged.reset() }
     val list = rememberLazyListState()
+    val seen = remember { intArrayOf(app.lists) }
+    LaunchedEffect(paged, app.changes, app.lists) {
+        val at = list.firstVisibleItemIndex
+        val top = if (seen[0] != app.lists && at > 0) paged.items.getOrNull(at)?.let { app.nowAt(it.id) } else null
+        if (seen[0] != app.lists) {
+            // a category the new lists do not have: the first one there is
+            val names = runCatching { app.brain.liveCategories(chosen) }.getOrDefault(emptyList()).map { it.name }
+            if (names.isNotEmpty() && cat != "Matches" && cat !in names) app.liveCategory = names.first()
+        }
+        seen[0] = app.lists
+        paged.refresh()
+        // the channel at the top of the view stays there
+        val now = if (top == null) -1 else paged.items.indexOfFirst { it.id == top }
+        if (now >= 0 && now != at) list.scrollToItem(now, list.firstVisibleItemScrollOffset)
+    }
     LaunchedEffect(paged, list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { paged.near(it) }
     }
@@ -129,7 +143,7 @@ private fun Channels(app: AppState, paged: Paged<ChannelRow>, list: LazyListStat
                 onClick = { app.playChannel(c.id, 0, cat) },
                 onStar = { app.toggleFavourite(c.id, !c.fav) },
                 onLongClick = { app.channelMenu = ChannelMenu(c.id, c.name, c.versions.map { it.label }, c.fav, cat) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 0.dp),
+                modifier = Modifier.keepFocus(app, "live", c.id).fillMaxWidth().padding(vertical = 0.dp),
             )
         }
     }

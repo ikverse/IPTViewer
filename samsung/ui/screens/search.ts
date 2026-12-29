@@ -67,12 +67,32 @@ export function searchScreen(): Screen {
     timer = window.setTimeout(run, 220);
   }
 
-  async function run() {
+  let again = false;
+  async function run(to = '', afresh = false) {
     const mine = ++ask;
     if (!q.trim()) { showSuggestions(); return; }
     const groups = await brain().search(q);
     if (mine !== ask) return;
-    showResults(groups);
+    again = afresh;
+    showResults(groups, to);
+    again = false;
+  }
+
+  // after a refresh that changed the lists: the same search again, the focus on the same result
+  let seek = '', stale = false;
+  app.onRefreshed(async moved => {
+    if (!loaded || !moved || !q.trim()) return;
+    seek = (await moved([seek || ids[results.index] || '']))[0] || '';
+    if (app.cur && app.cur.name === 'search') await renew(); else stale = true;
+  });
+  async function renew() {
+    const to = seek;
+    seek = '';
+    stale = false;
+    const inside = layer.active === results;
+    await run(to, true);
+    if (!inside || !app.cur || app.cur.name !== 'search' || engine.top() !== layer) return;
+    if (results.index >= 0) results.focusIndex(results.index, false); else engine.focus(layer, keyZone, null, null);
   }
 
   async function showSuggestions() {
@@ -91,14 +111,20 @@ export function searchScreen(): Screen {
     return bind(b, { ok: () => it.kind === 'live' ? app.go('player', { id: it.id }) : it.kind === 'episode' ? app.go('player', { id: it.id }) : app.go('detail', it.id) });
   }
 
-  function showResults(groups: SearchGroup[]) {
+  /** each result's id, by its place in the list ('' for headings) */
+  let ids: string[] = [];
+  function showResults(groups: SearchGroup[], to = '') {
     const items: StripItem[] = [];
+    ids = groups.length ? [] : [''];
+    for (const g of groups) ids = ids.concat([''], g.items.map(it => it.id));
     if (!groups.length) items.push({ size: 69, focusable: false, render: () => h('div.rhead', null, `No results for “${q.trim()}”`) });
     for (const g of groups) {
       items.push({ size: 69, focusable: false, render: () => h('div.rhead', null, g.title) });
       for (const it of g.items) items.push({ size: 136, focusable: true, render: () => row(it) });
     }
-    results.setItems(items);
+    // read again after a refresh: the same result, or the same place when it is gone
+    const at = to ? ids.indexOf(to) : -1;
+    results.setItems(items, at >= 0 || !again ? at : Math.min(results.index, items.length - 1));
   }
 
   let loaded = false;
@@ -113,7 +139,7 @@ export function searchScreen(): Screen {
         engine.focus(layer, keyZone, null, null);
         return;
       }
-      engine.restore(layer);
+      if (stale) renew().then(() => engine.restore(layer)); else engine.restore(layer);
     },
   };
 }

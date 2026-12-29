@@ -209,6 +209,21 @@ class LogicTest {
     }
 
     @Test
+    fun `a list loaded again never empties and keeps what was loaded`() = runTest {
+        var all = (1..250).toList()
+        val sizes = mutableListOf<Int>()
+        lateinit var p: Paged<Int>
+        p = Paged(100) { from, count -> sizes += p.items.size; Page(from, all.drop(from).take(count), all.size) }
+        p.reset()
+        p.more()
+        all = listOf(0) + all
+        p.refresh()
+        assertEquals(listOf(0, 100, 200), sizes)
+        assertEquals((0..199).toList(), p.items.toList())
+        assertEquals(251, p.total)
+    }
+
+    @Test
     fun `an empty list is complete at once`() = runTest {
         val p = Paged<Int>(50) { from, _ -> Page(from, emptyList(), 0) }
         p.reset()

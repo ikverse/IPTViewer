@@ -3,6 +3,7 @@
 // as plain text so it also survives the system ending the app in the background.
 package app.iptviewer.nav
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateListOf
 import app.iptviewer.services.PlayKind
 import app.iptviewer.services.PlayRequest
@@ -168,6 +169,16 @@ class Navigator(start: List<Route> = listOf(Route.Home)) {
             now == Route.Home -> BackResult.EXIT_ASK
             now is Route.TabRoute -> { reset(Route.Home); BackResult.MOVED }
             else -> BackResult.EXIT
+        }
+    }
+
+    /** After a refresh: the title pages under their new ids ([to]); one whose title is gone (null) closes. */
+    fun follow(to: Map<String, String?>) {
+        val next = stack.mapNotNull { r -> if (r is Route.Detail && r.id in to) to[r.id]?.let { Route.Detail(it) } else r }
+        if (next == stack.toList()) return
+        Snapshot.withMutableSnapshot {
+            stack.clear()
+            stack.addAll(next.ifEmpty { listOf(Route.Home) })
         }
     }
 

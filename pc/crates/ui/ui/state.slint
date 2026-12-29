@@ -34,7 +34,9 @@ export global Vm {
 
     // live tv
     in property <[CatVM]> live-cats;
-    in property <[ChanRowVM]> live-rows;
+    in property <[ChanRowVM]> live-rows;          // only the rows near the view
+    in property <length> live-pad-top;           // the room of the rows not built
+    in property <length> live-pad-bottom;
     in property <string> live-empty;
     in property <PreviewVM> preview;
     in property <bool> fpanel-show;              // Live TV filter side panel

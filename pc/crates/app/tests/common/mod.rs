@@ -41,8 +41,17 @@ pub struct Provider {
     pub series_gate: u8,
     /// add the movie Brand New Day (stream 205), added after the title database was made
     pub new_movie: bool,
+    /// a new movie, series and channel at the start of their lists: every place in them moves
+    pub front: bool,
     /// add a "BEIN SPORT 1 HD" channel (stream 14), for Live TV › Matches
     pub bein: bool,
+    /// instead of the usual movies, this many made-up ones, each with its own large poster
+    /// (examples/scroll.rs)
+    pub many: usize,
+    /// instead of the usual channels, this many made-up ones (examples/scroll.rs `--live`)
+    pub channels: usize,
+    /// their posters cannot be had: the coloured tiles stay
+    pub no_pictures: bool,
     /// every request line received
     pub requests: Vec<String>,
 }
@@ -59,7 +68,7 @@ impl Server {
     pub fn start() -> Server {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
-        let state = Arc::new(Mutex::new(Provider { password: PASS.into(), status: "Active".into(), exp: 1_893_456_000, fail_vod: false, two_copies: false, new_movie: false, series_gate: 0, bein: false, requests: vec![] }));
+        let state = Arc::new(Mutex::new(Provider { password: PASS.into(), status: "Active".into(), exp: 1_893_456_000, fail_vod: false, two_copies: false, new_movie: false, front: false, series_gate: 0, bein: false, many: 0, channels: 0, no_pictures: false, requests: vec![] }));
         let st = state.clone();
         std::thread::spawn(move || {
             for s in l.incoming().flatten() {
@@ -115,8 +124,11 @@ fn serve(s: TcpStream, st: &Mutex<Provider>, port: u16) {
     while gated && gate() == 1 {
         std::thread::sleep(Duration::from_millis(5));
     }
-    let (status, ctype, body): (&str, &str, Vec<u8>) = if path.starts_with("/img/") {
-        ("200 OK", "image/png", png())
+    let (status, ctype, body): (&str, &str, Vec<u8>) = if path.starts_with("/img/") && st.lock().unwrap().no_pictures {
+        ("404 Not Found", "text/plain", b"no".to_vec())
+    } else if path.starts_with("/img/") {
+        let many = st.lock().unwrap().many > 0;
+        if many { ("200 OK", "image/jpeg", big_poster(&path)) } else { ("200 OK", "image/png", png()) }
     } else if let Some(q) = path.strip_prefix("/player_api.php?") {
         let params: Vec<(String, String)> = q.split('&').filter_map(|kv| kv.split_once('=').map(|(k, v)| (decode(k), decode(v)))).collect();
         let get = |k: &str| params.iter().find(|p| p.0 == k).map(|p| p.1.clone()).unwrap_or_default();
@@ -137,6 +149,23 @@ fn serve(s: TcpStream, st: &Mutex<Provider>, port: u16) {
             let mut body = list(&action, &get("series_id"), port);
             if gated && series_list {
                 body = " ".repeat(SERIES_PART) + &body;
+            }
+            if action == "get_vod_streams" && p.many > 0 {
+                let one = |n: usize| format!(r#"{{"num":{n},"name":"Made Up Film {n}","stream_id":{},"category_id":"20","stream_icon":"http://127.0.0.1:{port}/img/{n}.jpg","container_extension":"mp4"}}"#, 1000 + n);
+                body = format!("[{}]", (1..=p.many).map(one).collect::<Vec<_>>().join(","));
+            }
+            if p.front {
+                let first = match action.as_str() {
+                    "get_live_streams" => r#"{"num":9,"name":"BRAND NEW CHANNEL HD","stream_id":19,"category_id":"1"},"#,
+                    "get_vod_streams" => r#"{"num":9,"name":"Early Bird","stream_id":209,"category_id":"20","container_extension":"mp4"},"#,
+                    "get_series" => r#"{"num":9,"name":"Morning Tide","series_id":509,"category_id":"30"},"#,
+                    _ => "",
+                };
+                body = body.replacen('[', &format!("[{first}"), 1);
+            }
+            if action == "get_live_streams" && p.channels > 0 {
+                let one = |n: usize| format!(r#"{{"num":{n},"name":"MADE UP CHANNEL {n}","stream_id":{},"category_id":"1"}}"#, 5000 + n);
+                body = format!("[{}]", (1..=p.channels).map(one).collect::<Vec<_>>().join(","));
             }
             if action == "get_live_streams" && p.bein {
                 body = body.trim_end().trim_end_matches(']').to_string() + r#",{"num":4,"name":"BEIN SPORT 1 HD","stream_id":14,"category_id":"1"}]"#;
@@ -194,6 +223,18 @@ fn list(action: &str, series_id: &str, port: u16) -> String {
             .into(),
         _ => "[]".into(),
     }
+}
+
+/// A 600x900 JPEG, as large as real providers' posters; the address picks its colours.
+fn big_poster(path: &str) -> Vec<u8> {
+    let seed = path.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let img = image::RgbImage::from_fn(600, 900, |x, y| {
+        let v = (x / 40 * 37 + y / 40 * 91 + seed) % 200;
+        image::Rgb([v as u8, ((v + x / 4) % 255) as u8, ((seed >> 8) % 200) as u8])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    out.into_inner()
 }
 
 fn png() -> Vec<u8> {
@@ -470,7 +511,7 @@ impl iptviewer_app::files::FilePicker for FakeFiles {
 
 /// A fresh data folder under target/tmp.
 pub fn folder(name: &str) -> PathBuf {
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+    let d = PathBuf::from(option_env!("CARGO_TARGET_TMPDIR").unwrap_or(".")).join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

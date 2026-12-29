@@ -91,6 +91,12 @@ interface Brain {
     /** The catalogue's counts and sync time (null before one is built or loaded). */
     suspend fun summary(): CatalogueSummary?
 
+    /**
+     * Where these ids of the catalogue before the last [buildCatalogue] are now: the same title's
+     * or channel's id (position keys keep their episode), null when it is gone.
+     */
+    suspend fun movedIds(ids: List<Id>): List<Id?>
+
     // ----- Browsing
 
     /** Home on `day`: today, in days since 1970-01-01, local (the actor of the day, the Ramadan

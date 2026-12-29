@@ -87,6 +87,7 @@ export function brainOver(worker: WorkerLike): Brain & BrainTiming {
     saveCatalogue: () => call("saveCatalogue"),
     loadCatalogue: (bytes) => call("loadCatalogue", bytes),
     summary: () => call("summary"),
+    movedIds: (ids) => call("movedIds", ids),
 
     home: (day) => call("home", day),
     liveCategories: (filters) => call("liveCategories", filters),

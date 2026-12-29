@@ -55,7 +55,7 @@ import java.util.Calendar
 fun SearchScreen(app: AppState) {
     val q = app.searchQuery
     var results by remember { mutableStateOf<SearchResults?>(null) }
-    LaunchedEffect(q) {
+    LaunchedEffect(q, app.lists) {
         if (q.isBlank()) {
             results = null
             return@LaunchedEffect
@@ -69,7 +69,7 @@ fun SearchScreen(app: AppState) {
     }
     val recent by app.services.recentSearches.collectAsState()
     // each title's qualities, for the right end of its result (read once per catalogue)
-    val quals by produceState(emptyMap<String, String>(), app.changes) {
+    val quals by produceState(emptyMap<String, String>(), app.changes, app.lists) {
         value = runCatching { Qualities.index(app.brain) }.getOrDefault(emptyMap())
     }
     val field = remember { FocusRequester() }
@@ -132,7 +132,7 @@ private fun LazyListScope.resultsOf(app: AppState, q: String, r: SearchResults?,
     if (r.channels.isNotEmpty()) {
         item("ch") { Group("Channels") }
         items(r.channels, key = { "c:" + it.id }) { c ->
-            ResultItem(c.name, "", c.versionsLine, c.colour, c.logo, poster = false, onClick = {
+            ResultItem(c.name, "", c.versionsLine, c.colour, c.logo, poster = false, modifier = Modifier.keepFocus(app, "search", c.id), onClick = {
                 app.services.rememberSearch(q)
                 app.playChannel(c.id, 0, null)
             })
@@ -145,6 +145,7 @@ private fun LazyListScope.resultsOf(app: AppState, q: String, r: SearchResults?,
             ResultItem(
                 t.title, listOf(label, t.caption).filter { it.isNotEmpty() }.joinToString(" · "), quals[t.id] ?: "", t.colour, app.picture(t.id, t.poster), poster = true,
                 onClick = { app.services.rememberSearch(q); app.open(t) },
+                modifier = Modifier.keepFocus(app, "search", t.id),
                 onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed) },
             )
         }

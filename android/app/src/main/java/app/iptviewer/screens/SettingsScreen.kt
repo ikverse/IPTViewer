@@ -190,7 +190,7 @@ fun SettingsScreen(app: AppState) {
     // a sync started or ended, or the account changed: the rows follow
     val accountVersion by app.services.accountVersion.collectAsState()
     val detailsVersion by app.services.detailsVersion.collectAsState()
-    val info by produceState<SettingsInfo?>(null, version, app.changes, accountVersion, detailsVersion) { value = runCatching { app.services.settingsInfo() }.getOrNull() }
+    val info by produceState<SettingsInfo?>(null, version, app.changes, app.refreshes, accountVersion, detailsVersion) { value = runCatching { app.services.settingsInfo() }.getOrNull() }
     val settings by produceState(emptyList<Setting>(), version, app.changes) { value = runCatching { app.brain.settings() }.getOrDefault(emptyList()) }
     var confirm by remember { mutableStateOf("") }
     var importLines by remember { mutableStateOf<List<String>?>(null) }

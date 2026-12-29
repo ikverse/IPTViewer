@@ -378,13 +378,25 @@ export component Art inherits Rectangle {
     // the picture's own corners are already round (the poster tiles' copy): no rounded clip,
     // which made Slint draw the tile off-screen first on every frame (2026-12-21)
     in property <bool> rounded;
-    border-radius: root.radius;
-    background: root.rounded && root.has-poster ? transparent : root.c;
+    // the coloured tile as a ready-made picture, round corners included, for the same reason:
+    // clipping each waiting tile took up to 100 ms a frame (2026-12-28)
+    in property <image> blank;
+    in property <bool> has-blank;
+    property <bool> made: root.has-blank && !root.has-poster;
+    border-radius: root.made ? 0px : root.radius;
+    background: root.made || (root.rounded && root.has-poster) ? transparent : root.c;
     clip: !(root.rounded && root.has-poster);
     // the colour tile and its title only while there is no picture: the picture covers them
     property <bool> placeholder: !root.has-poster;
+    if root.made: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: root.blank;
+    }
     // ::before  right: -20%; top: -30%; width: 70%; aspect-ratio: 1
-    if root.placeholder: Rectangle {
+    if root.placeholder && !root.made: Rectangle {
         width: root.width * 0.7;
         height: self.width;
         x: root.width * 0.5;
@@ -393,7 +405,7 @@ export component Art inherits Rectangle {
         background: rgba(255, 255, 255, 0.08);
     }
     // ::after  left: -10%; bottom: -45%; width: 120%; height: 70%
-    if root.placeholder: Ellipse {
+    if root.placeholder && !root.made: Ellipse {
         x: -root.width * 0.1;
         y: root.height * 0.75;
         width: root.width * 1.2;

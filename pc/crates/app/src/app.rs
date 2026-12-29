@@ -20,7 +20,7 @@ use iptviewer_core::labels;
 use iptviewer_core::rules;
 use iptviewer_core::{Catalog, CatalogueStore, Client, Credentials, FavouriteKind, Library, SeriesInfo, WatchItem};
 use iptviewer_player::{EndReason, PlayerEvent, TrackKind};
-use iptviewer_ui::controller::{Facts, Hits, Hook, ProviderRow};
+use iptviewer_ui::controller::{Facts, Hits, Hook, Moved, ProviderRow};
 use iptviewer_ui::sample::Kind;
 use iptviewer_ui::{Events, Screens, Vm};
 use slint::{ComponentHandle, Image};
@@ -88,7 +88,8 @@ pub enum Msg {
     Art(u64, usize, Found),
     Pictures(Done),
     Hits(Hits),
-    SeriesInfo(String, Result<SeriesInfo, String>),
+    /// (the catalogue's number, series id, its episodes)
+    SeriesInfo(u64, String, Result<SeriesInfo, String>),
     Player(PlayerEvent),
     FrameTimeout(u64),
     /// once a minute: the clock and the daily refresh
@@ -250,6 +251,15 @@ pub struct App {
     ids: Rc<RefCell<Ids>>,
     lens: Rc<RefCell<HashMap<String, i64>>>,
     catalog: Option<Arc<Catalog>>,
+    /// goes up when another catalogue is taken in: ids and poster slots are places in it, so
+    /// answers asked for with an earlier number are dropped
+    cat_no: u64,
+    /// when the provider's lists were last fetched (a refresh that finds the same lists
+    /// leaves the catalogue as it is)
+    synced_at: Option<i64>,
+    /// a refreshed catalogue that waits for the player to close: what plays is known by its
+    /// place in the lists, which the new ones may have moved
+    held: Option<Arc<Catalog>>,
     poster_urls: Vec<String>,
     poster_owner: Vec<convert::Owner>,
     asked_posters: HashSet<usize>,
@@ -368,6 +378,9 @@ impl App {
             ids,
             lens,
             catalog: None,
+            cat_no: 0,
+            synced_at: None,
+            held: None,
             poster_urls: conv.poster_urls,
             poster_owner: conv.poster_owner,
             asked_posters: HashSet::new(),
@@ -432,6 +445,11 @@ impl App {
         while let Ok(m) = self.rx.try_recv() {
             self.handle(m);
         }
+        if self.held.is_some() && !self.watching() {
+            if let Some(cat) = self.held.take() {
+                self.refreshed_catalog(cat);
+            }
+        }
         if !self.new_posters.is_empty() {
             let p = std::mem::take(&mut self.new_posters);
             self.screens.with(|c| c.set_posters(p));
@@ -471,7 +489,10 @@ impl App {
             Msg::Art(g, slot, f) => {
                 if g == self.art_gen {
                     match f {
-                        Found::Pic(p) => self.new_posters.push((slot, p.to_image(), p.tile_image())),
+                        Found::Pic(p) => {
+                            self.asked_posters.remove(&slot);
+                            self.new_posters.push((slot, p.to_image(), p.tile_image()))
+                        }
                         Found::Later => {
                             self.asked_posters.remove(&slot);
                         }
@@ -524,14 +545,27 @@ impl App {
             }
             Msg::Details(g) => self.details_got(g),
             Msg::Pictures(d) => match d {
-                Done::Poster(i, Some(p)) => self.new_posters.push((i, p.to_image(), p.tile_image())),
+                Done::Poster(no, ..) | Done::Still(no, ..) if no != self.cat_no => {} // see `cat_no`
+                Done::Poster(_, i, Some(p)) => {
+                    // the screens free posters not seen for long, then ask again
+                    self.asked_posters.remove(&i);
+                    self.new_posters.push((i, p.to_image(), p.tile_image()))
+                }
                 // the provider's poster could not be had: look for another
-                Done::Poster(i, None) => self.ask_art(i),
-                Done::Still(k, Some(p)) => self.new_stills.push((k, p.to_image())),
+                Done::Poster(_, i, None) => self.ask_art(i),
+                Done::Still(_, k, Some(p)) => {
+                    // the screens free the ones not seen for long, then ask again
+                    self.asked_stills.remove(&k);
+                    self.new_stills.push((k, p.to_image()))
+                }
                 _ => {} // could not be had: the coloured tile stays
             },
             Msg::Hits(h) => self.screens.with(|c| c.set_search_hits(h)),
-            Msg::SeriesInfo(id, r) => self.series_info(&id, r),
+            Msg::SeriesInfo(no, id, r) => {
+                if no == self.cat_no {
+                    self.series_info(&id, r)
+                }
+            }
             Msg::Player(ev) => self.player_event(ev),
             Msg::FrameTimeout(g) => {
                 if self.closing.as_ref().is_some_and(|c| c.0 == g) {
@@ -568,7 +602,7 @@ impl App {
                         if url.is_empty() {
                             self.ask_art(i);
                         } else {
-                            self.loader.ask(Fetch::Poster(i, url.clone()));
+                            self.loader.ask(Fetch::Poster(self.cat_no, i, url.clone()));
                         }
                     }
                 }
@@ -580,7 +614,7 @@ impl App {
                 }
                 self.asked_stills.insert(k.clone());
                 if let Some(path) = self.frame_path(&k).filter(|p| p.is_file()) {
-                    self.loader.ask(Fetch::Still(k, path));
+                    self.loader.ask(Fetch::Still(self.cat_no, k, path));
                 }
             }
             Hook::SyncScreen => {
@@ -730,7 +764,14 @@ impl App {
                     p.last_synced = cat.last_synced;
                     self.providers.save(&self.root);
                 }
-                self.apply_catalog(cat);
+                self.synced_at = cat.last_synced;
+                self.held = None;
+                if self.watching() {
+                    self.held = Some(cat);
+                    self.update_facts();
+                } else {
+                    self.refreshed_catalog(cat);
+                }
                 self.screens.with(|c| {
                     c.set_offline(false);
                     c.sync_finished();
@@ -812,10 +853,73 @@ impl App {
         log::line(&format!("signed in to provider {id}"));
     }
 
+    /// Something plays, is about to, or its left-off picture is still being saved.
+    fn watching(&self) -> bool {
+        self.playing.is_some() || self.closing.is_some() || self.waiting_play.is_some() || self.screens.with(|c| c.p.is_some())
+    }
+
+    /// The open provider's lists were fetched again. The same as before (2026-12-29): the
+    /// screens and their pictures stay as they are.
+    fn refreshed_catalog(&mut self, cat: Arc<Catalog>) {
+        let same = self.catalog.as_ref().is_some_and(|old| {
+            old.channels == cat.channels && old.movies == cat.movies && old.series == cat.series && old.shelves == cat.shelves && old.habits == cat.habits
+        });
+        if same {
+            log::line("refresh: nothing changed");
+            self.synced_at = cat.last_synced;
+            // a series' episodes, and pictures that could not be had, are asked for again
+            self.infos.clear();
+            self.info_asked.clear();
+            self.asked_posters.clear();
+            self.asked_stills.clear();
+            let day = self.today();
+            self.screens.with(|c| c.catalogue_unchanged(day));
+            self.update_facts();
+            self.matches_run(true);
+        } else {
+            let refreshed = self.catalog.is_some();
+            self.take_catalog(cat, refreshed);
+        }
+        self.ask_open_series();
+    }
+
+    /// The series page that is open shows the provider's episodes of now.
+    fn ask_open_series(&mut self) {
+        let open = self.screens.with(|c| c.open_page().map(str::to_string));
+        if let Some(id) = open.filter(|id| Ids::parse(id).is_some_and(|(k, _)| k == Kind::Series)) {
+            self.ensure_info(&id);
+        }
+    }
+
+    fn today(&self) -> i64 {
+        account::when(account::now_secs() + self.offset).days
+    }
+
+    /// Another provider's catalogue (or none).
     fn apply_catalog(&mut self, cat: Arc<Catalog>) {
-        let day = account::when(account::now_secs() + self.offset).days;
-        let conv = convert::convert(&cat, &favourite_channels(&self.lib), day);
-        *self.ids.borrow_mut() = Ids::new(&cat);
+        self.held = None;
+        self.take_catalog(cat, false);
+    }
+
+    /// `refreshed`: the open provider's, fetched again: titles are followed by their keys, and
+    /// pictures that did not change stay loaded.
+    fn take_catalog(&mut self, cat: Arc<Catalog>, refreshed: bool) {
+        let conv = convert::convert(&cat, &favourite_channels(&self.lib), self.today());
+        let now = Rc::new(Ids::new(&cat));
+        let was = self.ids.replace((*now).clone());
+        let moved = refreshed.then(|| Moved {
+            slots: self.kept_slots(&cat, &conv),
+            id: Box::new(move |id| {
+                let key = was.key(id)?;
+                match Ids::parse(id)?.0 {
+                    Kind::Live => now.channel_id(key),
+                    Kind::Movie => now.movie_id(key),
+                    Kind::Series => now.series_id(key),
+                }
+            }),
+        });
+        self.cat_no += 1;
+        self.synced_at = cat.last_synced;
         self.poster_urls = conv.poster_urls;
         self.poster_owner = conv.poster_owner;
         self.art_gen = self.art.reset(self.current.as_ref().map(|_| self.paths.clone()));
@@ -823,6 +927,7 @@ impl App {
         self.asked_posters.clear();
         self.asked_stills.clear();
         self.new_posters.clear();
+        self.new_stills.clear();
         self.loader.clear();
         self.infos.clear();
         self.info_asked.clear();
@@ -832,11 +937,36 @@ impl App {
         self.catalog = Some(cat);
         self.screens.with(|c| {
             c.matches_src = Some(src);
-            c.set_catalogue(conv.cat)
+            c.set_catalogue(conv.cat, moved)
         });
         self.update_facts();
         // the schedule asks for this provider's beIN channels: fetched once it is ready
         self.matches_run(true);
+    }
+
+    /// (slot in the new catalogue, slot now) of the posters whose picture stays the same: the
+    /// provider's by address, the ones found elsewhere by their title.
+    fn kept_slots(&self, cat: &Catalog, conv: &convert::Converted) -> Vec<(usize, usize)> {
+        let Some(old) = &self.catalog else { return vec![] };
+        let title = |cat: &'_ Catalog, o: convert::Owner| match o {
+            convert::Owner::Movie(i) => cat.movies.get(i).map(|t| (false, t.key.clone())),
+            convert::Owner::Series(i) => cat.series.get(i).map(|t| (true, t.key.clone())),
+            convert::Owner::Channel => None,
+        };
+        let mut by_url: HashMap<&str, usize> = HashMap::new();
+        let mut by_title: HashMap<(bool, String), usize> = HashMap::new();
+        for (i, url) in self.poster_urls.iter().enumerate() {
+            if !url.is_empty() {
+                by_url.insert(url, i);
+            } else if let Some(t) = self.poster_owner.get(i).and_then(|o| title(old, *o)) {
+                by_title.insert(t, i);
+            }
+        }
+        let was = |(i, url): (usize, &String)| {
+            let o = if url.is_empty() { title(cat, conv.poster_owner[i]).and_then(|t| by_title.get(&t)) } else { by_url.get(url.as_str()) };
+            o.map(|o| (i, *o))
+        };
+        conv.poster_urls.iter().enumerate().filter_map(was).collect()
     }
 
     /// Details were found (or could not be): the titles take them where they are, and no
@@ -897,7 +1027,7 @@ impl App {
 
     fn update_facts(&mut self) {
         let now = account::now_secs() + self.offset;
-        let synced = self.catalog.as_ref().and_then(|c| c.last_synced).map(|t| account::synced_label(t + self.offset, now));
+        let synced = self.synced_at.map(|t| account::synced_label(t + self.offset, now));
         let f = Facts {
             account: Some(account::account_line(self.expires, self.offset)),
             last_synced: Some(synced.unwrap_or_else(|| "Never".into())),
@@ -930,7 +1060,7 @@ impl App {
         let w = account::when(local);
         self.screens.window().global::<Vm>().set_clock(account::clock_label(local).into());
         self.screens.with(|c| c.set_now((w.hour * 60 + w.minute) as i32));
-        let old = self.catalog.as_ref().and_then(|c| c.last_synced).is_some_and(|t| now - t >= DAILY);
+        let old = self.synced_at.is_some_and(|t| now - t >= DAILY);
         if old && self.job.is_none() {
             if let Some(l) = self.login.clone() {
                 if self.screens.with(|c| !matches!(c.screen.as_str(), "sync" | "login" | "providers" | "expired")) {
@@ -1708,11 +1838,11 @@ impl App {
         let (Some(client), Some(cat)) = (self.client.clone(), self.catalog.clone()) else { return };
         let Some((_, i)) = Ids::parse(id) else { return };
         let Some(sid) = playback::series_id(&cat, i) else { return };
-        let ib = self.inbox.clone();
+        let (ib, no) = (self.inbox.clone(), self.cat_no);
         let id = id.to_string();
         let _ = std::thread::Builder::new().name("series-info".into()).spawn(move || {
             let r = client.series_info(sid).map_err(|e| log::mask(&e.to_string()));
-            ib.send(Msg::SeriesInfo(id, r));
+            ib.send(Msg::SeriesInfo(no, id, r));
         });
     }
 
@@ -2021,7 +2151,7 @@ impl App {
                 match r {
                     Ok(path) => {
                         self.asked_stills.insert(key.clone());
-                        self.loader.ask(Fetch::Still(key, path));
+                        self.loader.ask(Fetch::Still(self.cat_no, key, path));
                     }
                     Err(e) => log::line(&format!("left-off picture: {}", log::mask(&e))),
                 }
@@ -2041,6 +2171,10 @@ impl App {
     }
     pub fn catalog(&self) -> Option<Arc<Catalog>> {
         self.catalog.clone()
+    }
+    /// The number answers about this catalogue must carry (`cat_no`).
+    pub fn catalogue_no(&self) -> u64 {
+        self.cat_no
     }
     pub fn library(&self) -> Rc<Library> {
         self.lib.clone()

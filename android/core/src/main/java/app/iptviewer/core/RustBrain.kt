@@ -191,6 +191,7 @@ class RustBrain private constructor(private val handle: Long) : Brain, Closeable
     }
 
     override suspend fun summary(): CatalogueSummary? = call("summary")
+    override suspend fun movedIds(ids: List<Id>): List<Id?> = call("movedIds", ids)
 
     // ------------------------------------------------------------------ browsing
 

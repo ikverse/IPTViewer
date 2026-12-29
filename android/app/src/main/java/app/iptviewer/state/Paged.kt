@@ -1,5 +1,6 @@
 package app.iptviewer.state
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -29,6 +30,22 @@ class Paged<T>(private val pageSize: Int = 120, private val load: suspend (from:
         total = -1
         loading = false
         more()
+    }
+
+    /** Loads what is loaded again, in one go: the items stay on the screen until the new ones are in. */
+    suspend fun refresh() {
+        if (total < 0) return reset()
+        val mine = ++generation
+        loading = true
+        val page = runCatching { load(0, maxOf(items.size, pageSize)) }.getOrNull()
+        if (mine != generation) return
+        loading = false
+        if (page == null) return
+        Snapshot.withMutableSnapshot {
+            items.clear()
+            items.addAll(page.items)
+            total = page.total
+        }
     }
 
     /** Loads the next page, unless one is loading or the list is complete. */

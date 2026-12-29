@@ -50,6 +50,9 @@ let accountMode = "active";
 // the first sync: the series list arrives in two parts, 2 s apart (padded with spaces so its
 // size shows), so the sync screen can be seen with Series still downloading
 let holdSeries = false;
+// a refresh: a title nobody had, first in each list; and how long the movies take to come
+let frontLists = false, slowMovies = 0;
+const FRONT = { get_vod_streams: ["Early Bird (2026)", "stream_id"], get_series: ["Morning Tide", "series_id"], get_live_streams: ["BRAND NEW CHANNEL HD", "stream_id"] };
 // the title database, IMDb's file and Wikidata's answer (made up from the titles the walk names),
 // 503 until there are any
 let detailsFiles = null, detailsQuestions = [];
@@ -61,6 +64,12 @@ const server = http.createServer((req, res) => {
     a.user_info.status = "Expired";
     a.user_info.exp_date = "1700000000";
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(a));
+  }
+  const list = /^\/fixtures\/(get_vod_streams|get_series|get_live_streams)\.json$/.exec(url);
+  if (list && (frontLists || slowMovies) && !holdSeries) {
+    const v = JSON.parse(readFileSync(join(FIXTURES, list[1] + ".json"), "utf8"));
+    if (frontLists) v.unshift({ ...v[0], name: FRONT[list[1]][0], [FRONT[list[1]][1]]: "990001" });
+    return setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(v)), list[1] === "get_vod_streams" ? slowMovies : 0);
   }
   if (url === "/fixtures/get_series.json" && holdSeries) {
     res.writeHead(200, { "content-type": "application/json" });
@@ -562,6 +571,95 @@ if (want("series")) await section("A series: episodes, marks, Skip, next episode
   await key("back");
   await sleep(400);
   await key("back");
+});
+
+if (want("refresh")) await section("A refresh in the background keeps the place", async () => {
+  const id = () => ev(`document.activeElement?document.activeElement.dataset.id||'':''`);
+  const busy = () => ev(`!!document.querySelector('#topbar .rf.busy')`);
+  const ended = () => until(async () => !(await busy()), 12000);
+  /** the refresh starts, the movies held back meanwhile */
+  const start = async (front) => { await ended(); frontLists = front; slowMovies = 5000; await refreshButton(); };
+  const films = () => ev(`(document.querySelector('#movies h1 small')||{}).textContent`);
+  await nav("Movies");
+  await pressUntil("down", () => activeIn("#movies .gridvp"), 4);
+  await key("right");
+  await key("right");
+
+  // the same lists: nothing on the page is drawn again
+  await start(false);
+  await pressUntil("down", () => activeIn("#movies .gridvp"), 4);
+  const film = await active(), film0 = await id(), count0 = await films();
+  await ev(`document.activeElement.__same=1`);
+  check("the refresh is under way", await busy());
+  await ended();
+  await sleep(500);
+  check("the same lists leave the grid alone", (await ev(`document.activeElement.__same===1`)) && (await active()) === film);
+
+  // a film added above: the focus stays on its film, and the count follows
+  await start(true);
+  await pressUntil("down", () => activeIn("#movies .gridvp"), 4);
+  await ended();
+  await until(async () => (await films()) !== count0, 3000);
+  await sleep(300);
+  check("a film added above: the focus stays on its film", (await active()) === film && (await id()) !== film0, `${film} ${film0} → ${await active()} ${await id()}`);
+  const n = (t) => Number(/of (\d+)/.exec(t)[1]);
+  check("and the count follows", n(await films()) === n(count0) + 1, `${count0} → ${await films()}`);
+
+  // an open series page
+  await nav("Series");
+  await pressUntil("down", () => activeIn("#series .tile"), 6);
+  await pressUntil("right", async () => /Pretend Saga/.test(await active()), 6);
+  await start(false);
+  await pressUntil("down", () => activeIn("#series .tile"), 6);
+  await pressUntil("right", async () => /Pretend Saga/.test(await active()), 6);
+  await key("ok");
+  await until(async () => (await count("#detail .ep")) > 0, 4000);
+  await pressUntil("right", () => activeIn("#detail .ep"), 4);
+  await key("down");
+  const ep = await active(), title = await text("#detail h1");
+  await ended();
+  await sleep(700);
+  check("an open series page stays on its series and episode", (await screen()) === "detail" && (await text("#detail h1")) === title && (await active()) === ep && !!ep, `${title} ${ep} → ${await text("#detail h1")} ${await active()}`);
+  await key("back");
+  await sleep(300);
+  check("Back finds the series in its list", /Pretend Saga/.test(await active()), await active());
+
+  // Live TV: the channel in focus
+  /** from the refresh button: Down lands on the preview, Left from it on its channel */
+  const toNile = async () => {
+    await pressUntil("down", () => activeIn("#live"), 4);
+    if (await activeIn("#live .preview")) await pressUntil("left", () => activeIn("#live .chrow"), 3);
+    else await pressUntil("right", () => activeIn("#live .chrow"), 3);
+    await pressUntil("down", async () => /Nile Demo/.test(await active()), 6);
+  };
+  await nav("Live TV");
+  await toChannels();
+  await pressUntil("down", async () => /Nile Demo/.test(await active()), 6);
+  await start(true);
+  await toNile();
+  const all0 = await count("#live .chrow");
+  check("a channel has the focus", /Nile Demo/.test(await active()), await active());
+  await ended();
+  await sleep(700);
+  check("a channel added above: the focus stays on its channel", /Nile Demo/.test(await active()) && (await count("#live .chrow")) === all0 + 1, `${await active()} ${all0} → ${await count("#live .chrow")}`);
+
+  // the player: the refresh stops, and runs again once it is left
+  await start(false);
+  await toNile();
+  await key("ok");
+  await until(async () => (await screen()) === "player", 4000);
+  const plays = await text("#player h1");
+  await sleep(6000);
+  check("the lists wait while a channel plays", (await screen()) === "player" && (await text("#player h1")) === plays && !(await busy()));
+  await key("back");
+  await until(async () => (await screen()) === "live", 3000);
+  check("Back finds its channel, the lists as they were", (await count("#live .chrow")) === all0 + 1, String(await count("#live .chrow")));
+  check("the refresh runs again after the player", await until(busy, 5000));
+  await ended();
+  await sleep(700);
+  check("and the lists are in", (await count("#live .chrow")) === all0, String(await count("#live .chrow")));
+  frontLists = false;
+  slowMovies = 0;
 });
 
 if (want("settings")) await section("Settings: preferred audio, clear history and marks", async () => {

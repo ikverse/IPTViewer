@@ -21,7 +21,12 @@ export interface Screen {
   show(arg: any, back: boolean): void;
   /** it is being hidden */
   leave?(): void;
+  /** the lists were replaced while it was hidden: `show` reads its title again */
+  stale?(): void;
 }
+
+/** After a refresh: where ids of the lists before are now (null: gone). */
+export type Moved = (ids: string[]) => Promise<(string | null)[]>;
 
 interface Entry { s: Screen; arg: any; }
 
@@ -138,6 +143,20 @@ class App {
   go(n: string, arg?: any, top = false) {
     const s = this.screens[n];
     if (!s) return;
+    const mine = ++this.goNo;
+    if (this.swap && (n === 'player' || n === 'detail')) {
+      // the lists are being replaced: it opens when they are in, at the title's new id
+      this.swap.then(async moved => {
+        const id = n === 'detail' ? arg : arg && arg.id;
+        if (moved && id) {
+          const ids = await moved([id as string].concat((n === 'player' && arg.list) || []));
+          if (!ids[0]) return;
+          arg = n === 'detail' ? ids[0] : Object.assign({}, arg, { id: ids[0] }, arg.list ? { list: ids.slice(1).filter(x => x) } : {});
+        }
+        if (mine === this.goNo) this.go(n, arg, top);
+      }).catch(() => undefined);
+      return;
+    }
     if (top) {
       const home = this.hist.length ? this.hist[0] : null;
       this.hist = home && home.s.name === 'home' && n !== 'home' && !s.bare ? [home] : [];
@@ -154,6 +173,7 @@ class App {
 
   /** Back: the previous screen; on Home, "Press Back again to exit". */
   back(): boolean {
+    this.goNo++;
     if (this.hist.length > 1) {
       this.hist.pop();
       this.showEntry(this.hist[this.hist.length - 1], true);
@@ -187,6 +207,55 @@ class App {
     e.s.el.hidden = false;
     engine.push(e.s.layer);
     e.s.show(e.arg, back);
+    this.shows.forEach(f => f());
+  }
+
+  private shows: (() => void)[] = [];
+  /** `f` runs whenever a screen is shown. */
+  onShow(f: () => void) { this.shows.push(f); }
+
+  // ----- the lists replaced by a refresh in the background
+  /** going on now; a title opened meanwhile waits for it */
+  private swap: Promise<Moved | null> | null = null;
+  private goNo = 0;
+  private refreshers: ((moved: Moved | null) => void | Promise<void>)[] = [];
+  /** `f` runs after a refresh: `moved` says where the ids went, null when the lists are as they were. */
+  onRefreshed(f: (moved: Moved | null) => void | Promise<void>) { this.refreshers.push(f); }
+
+  /** Replaces the lists with `work`, then every open title page and list follows its titles. */
+  async replaceLists(work: () => Promise<Moved | null>): Promise<void> {
+    const all = (async () => {
+      try {
+        const moved = await work();
+        if (moved) await this.follow(moved);
+        return moved;
+      } finally {
+        this.swap = null;
+      }
+    })();
+    this.swap = all;
+    const moved = await all;
+    this.refreshers.forEach(f => {
+      const p = f(moved);
+      if (p) p.catch(e => console.warn('After the refresh: ' + (e && e.message)));
+    });
+  }
+
+  /** The title pages open now or behind the open screen get their new ids; one whose title is gone closes. */
+  private async follow(moved: Moved) {
+    // a tile's menu names its title by the old id
+    engine.layers.slice().forEach(l => { if (l.name === 'menu' || l.name === 'dialog') engine.pop(l); });
+    const pages = this.hist.filter(e => e.s.name === 'detail');
+    if (!pages.length) return;
+    const ids = await moved(pages.map(e => e.arg as string));
+    const gone = pages.filter((e, i) => { if (ids[i]) e.arg = ids[i]; return !ids[i]; });
+    const last = this.hist[this.hist.length - 1];
+    this.hist = this.hist.filter(e => gone.indexOf(e) < 0);
+    const closes = gone.indexOf(last) >= 0;
+    if ((closes || last.s.name !== 'detail') && pages[0].s.stale) pages[0].s.stale();
+    if (!closes) return;
+    if (this.hist.length) this.showEntry(this.hist[this.hist.length - 1], true);
+    else this.go('home', undefined, true);
   }
 
   /** Light a top-menu entry (a screen that belongs to Movies or Series). */

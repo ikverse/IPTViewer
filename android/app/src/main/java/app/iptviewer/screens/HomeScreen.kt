@@ -85,7 +85,7 @@ private fun today(): Long = Calendar.getInstance().let {
 
 @Composable
 fun HomeScreen(app: AppState) {
-    val home by produceState<Home?>(null, app.changes) {
+    val home by produceState<Home?>(null, app.changes, app.refreshes) {
         value = runCatching { app.brain.home(today()) }.getOrNull()
     }
     val wide = LocalWindow.current.wide
@@ -113,6 +113,7 @@ fun HomeScreen(app: AppState) {
                                         onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed, t.key) },
                                         onHeart = { app.heart(t.id, t.listed) },
                                         onRemove = { app.askRemoveContinue(t.key, t.title) },
+                                        modifier = Modifier.keepFocus(app, row.title, t.key),
                                     )
                                 }
                             }
@@ -126,6 +127,7 @@ fun HomeScreen(app: AppState) {
                                         onLongClick = { app.tileMenu = TileMenu(c.id, c.name, c.fav, recentChannel = true) },
                                         onHeart = { app.toggleFavourite(c.id, !c.fav) },
                                         onRemove = { app.askRemoveRecentChannel(c.id, c.name) },
+                                        modifier = Modifier.keepFocus(app, row.title, c.id),
                                     )
                                 }
                             }
@@ -137,7 +139,7 @@ fun HomeScreen(app: AppState) {
                                         t, app.picture(t.id, t.poster),
                                         onClick = { app.open(t) },
                                         onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed) },
-                                        modifier = Modifier.width(PosterWidth),
+                                        modifier = Modifier.keepFocus(app, row.title, t.id).width(PosterWidth),
                                         onHeart = { app.heart(t.id, t.listed) },
                                     )
                                 }

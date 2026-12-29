@@ -172,11 +172,33 @@ export function homeScreen(): Screen {
     if (shown) redraw(); else stale = true;
   });
 
+  // after a refresh: the rows again, the focus on the same title and the banner on the same film
+  let seek: { tile: string; banner: string } | null = null;
+  app.onRefreshed(async moved => {
+    if (!loaded) return;
+    if (moved) {
+      const r = rowZones.find(x => x.zone === layer.active);
+      const it = r ? r.row.items[r.zone.index] : undefined, b = cur();
+      const ids = await moved(seek ? [seek.tile, seek.banner] : [it ? it.id : '', b ? b.id : '']);
+      seek = { tile: ids[0] || '', banner: ids[1] || '' };
+    }
+    if (shown) redraw(); else stale = true;
+  });
+
   function redraw() {
     const wasActive = layer.active;
     const where = focusedRow();
+    const to = seek;
+    seek = null;
     brain().home().then(d => {
       data = d;
+      if (to) {
+        const b = data.banner.map(x => x.id).indexOf(to.banner);
+        if (b >= 0) at = b;
+        const r = where && data.rows.filter(x => x.title === where.title)[0];
+        const i = r ? (r.items as { id: string }[]).map(x => x.id).indexOf(to.tile) : -1;
+        if (where && i >= 0) where.index = i;
+      }
       if (at >= data.banner.length) at = 0;
       paint();
       if (where || wasActive === bannerZone) {

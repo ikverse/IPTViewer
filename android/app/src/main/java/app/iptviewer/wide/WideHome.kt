@@ -3,6 +3,7 @@
 // too), the dots under the buttons; then the rows, their tiles filling the row's width.
 package app.iptviewer.wide
 
+import app.iptviewer.screens.keepFocus
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -93,6 +94,7 @@ fun WideHome(app: AppState, home: Home?) {
                                 onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed, t.key) },
                                 onHeart = { app.heart(t.id, t.listed) },
                                 onRemove = { app.askRemoveContinue(t.key, t.title) },
+                                modifier = Modifier.keepFocus(app, row.title, t.key),
                             )
                         }
                     }
@@ -106,6 +108,7 @@ fun WideHome(app: AppState, home: Home?) {
                                 onLongClick = { app.tileMenu = TileMenu(c.id, c.name, c.fav, recentChannel = true) },
                                 onHeart = { app.toggleFavourite(c.id, !c.fav) },
                                 onRemove = { app.askRemoveRecentChannel(c.id, c.name) },
+                                modifier = Modifier.keepFocus(app, row.title, c.id),
                             )
                         }
                     }
@@ -118,6 +121,7 @@ fun WideHome(app: AppState, home: Home?) {
                                 onClick = { app.open(t) },
                                 onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed) },
                                 onHeart = { app.heart(t.id, t.listed) },
+                                modifier = Modifier.keepFocus(app, row.title, t.id),
                             )
                         }
                     }

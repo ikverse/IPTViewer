@@ -14,18 +14,22 @@ const POSTER_MAX: (u32, u32) = (480, 720);
 const STILL_MAX: (u32, u32) = (640, 360);
 const POSTER_BYTES_MAX: u64 = 16 * 1024 * 1024;
 
+/// Slots and position keys are places in the catalogue: each request carries the number of the
+/// catalogue it was made for, so a picture that arrives after another took its place is known.
 pub enum Fetch {
     /// slot in the screens' poster list, address
-    Poster(usize, String),
+    Poster(u64, usize, String),
     /// position key, left-off picture file
-    Still(String, PathBuf),
+    Still(u64, String, PathBuf),
 }
 
-/// A decoded picture (RGBA, 8 bits per channel); plain data so it can cross threads.
+type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+
+/// A decoded picture (RGBA, 8 bits per channel). The pixels are already in the form the
+/// screens share, made on the picture threads, so handing them over copies nothing
+/// (2026-12-28: copying them held up scrolling).
 pub struct Pic {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
+    pixels: Pixels,
     /// a poster's copy for the poster tiles: 2:3, tile size, its corners already round
     /// (`with_tile`)
     pub tile: Option<Box<Pic>>,
@@ -35,8 +39,12 @@ pub struct Pic {
 const TILE_MAX: (u32, u32) = (320, 480);
 
 impl Pic {
+    fn of(img: &image::RgbaImage) -> Pic {
+        Pic { pixels: Pixels::clone_from_slice(img.as_raw(), img.width(), img.height()), tile: None }
+    }
+
     pub fn to_image(&self) -> slint::Image {
-        slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&self.rgba, self.width, self.height))
+        slint::Image::from_rgba8(self.pixels.clone())
     }
 
     /// The tile copy as a picture, when there is one.
@@ -55,16 +63,17 @@ impl Pic {
 }
 
 fn rounded_tile(p: &Pic) -> Option<Pic> {
-    let img = image::RgbaImage::from_raw(p.width, p.height, p.rgba.clone())?;
+    let (width, height) = (p.pixels.width(), p.pixels.height());
+    let img = image::RgbaImage::from_raw(width, height, p.pixels.as_bytes().to_vec())?;
     // the middle 2:3 of it
-    let (w, h) = (p.width as f32, p.height as f32);
+    let (w, h) = (width as f32, height as f32);
     let (cw, ch) = if w / h > 2.0 / 3.0 { (h * 2.0 / 3.0, h) } else { (w, w * 3.0 / 2.0) };
-    let (cw, ch) = ((cw.round() as u32).clamp(1, p.width), (ch.round() as u32).clamp(1, p.height));
-    let cut = image::imageops::crop_imm(&img, (p.width - cw) / 2, (p.height - ch) / 2, cw, ch).to_image();
+    let (cw, ch) = ((cw.round() as u32).clamp(1, width), (ch.round() as u32).clamp(1, height));
+    let cut = image::imageops::crop_imm(&img, (width - cw) / 2, (height - ch) / 2, cw, ch).to_image();
     let mut t = if cw > TILE_MAX.0 { image::imageops::resize(&cut, TILE_MAX.0, TILE_MAX.1, image::imageops::FilterType::Triangle) } else { cut };
     let r = t.width() as f32 * 10.0 / 199.0;
     round_corners(&mut t, r);
-    Some(Pic { width: t.width(), height: t.height(), rgba: t.into_raw(), tile: None })
+    Some(Pic::of(&t))
 }
 
 /// Makes the corners outside a circle of `r` transparent, with a soft edge one pixel wide.
@@ -88,8 +97,8 @@ fn round_corners(img: &mut image::RgbaImage, r: f32) {
 }
 
 pub enum Done {
-    Poster(usize, Option<Pic>),
-    Still(String, Option<Pic>),
+    Poster(u64, usize, Option<Pic>),
+    Still(u64, String, Option<Pic>),
 }
 
 struct Queue {
@@ -161,11 +170,11 @@ fn work(q: &Queue, paths: &Mutex<Paths>, agent: &ureq::Agent, done: &(dyn Fn(Don
             }
         };
         match job {
-            Fetch::Poster(i, url) => {
+            Fetch::Poster(no, i, url) => {
                 let p = paths.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                done(Done::Poster(i, poster(&p, agent, &url).map(Pic::with_tile)))
+                done(Done::Poster(no, i, poster(&p, agent, &url).map(Pic::with_tile)))
             }
-            Fetch::Still(key, file) => done(Done::Still(key, std::fs::read(&file).ok().and_then(|b| decode(&b, STILL_MAX)))),
+            Fetch::Still(no, key, file) => done(Done::Still(no, key, std::fs::read(&file).ok().and_then(|b| decode(&b, STILL_MAX)))),
         }
     }
 }
@@ -194,6 +203,5 @@ fn poster(paths: &Paths, agent: &ureq::Agent, url: &str) -> Option<Pic> {
 pub fn decode(bytes: &[u8], max: (u32, u32)) -> Option<Pic> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = if img.width() > max.0 || img.height() > max.1 { img.resize(max.0, max.1, image::imageops::FilterType::Triangle) } else { img };
-    let rgba = img.to_rgba8();
-    Some(Pic { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw(), tile: None })
+    Some(Pic::of(&img.to_rgba8()))
 }

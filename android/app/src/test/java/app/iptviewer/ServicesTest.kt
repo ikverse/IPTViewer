@@ -19,6 +19,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import app.iptviewer.nav.Navigator
 import app.iptviewer.nav.Route
 import app.iptviewer.player.FakePlayer
 import app.iptviewer.player.TrackPreferences
@@ -107,7 +108,7 @@ class ServicesTest {
     }
 
     /** A new app over the same files and logins: a fresh start (as after the app was ended). */
-    private fun app(player: FakePlayer = FakePlayer(), net: Network = network, restMs: Long = 3_000, titles: Titles? = null): RealServices {
+    private fun app(player: FakePlayer = FakePlayer(), net: Network = network, restMs: Long = 3_000, titles: Titles? = null, againMs: Long = 2_000): RealServices {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scopes += scope
         val brain = RustBrain.create()
@@ -115,7 +116,7 @@ class ServicesTest {
         return RealServices(
             brain = brain, player = player, network = net, storage = FileStorage(root), logins = logins,
             filesRoot = root, scope = scope, trackPreferences = { synchronized(prefs) { prefs += it } }, background = false,
-            refreshRestMs = restMs, titles = titles,
+            refreshRestMs = restMs, titles = titles, againMs = againMs,
         )
     }
 
@@ -647,7 +648,8 @@ class ServicesTest {
         again.refresh()
         until("the refresh ended") { said.any { it is Notice.Say } }
         assertEquals(Notice.Say(MSG_REFRESHED), said.first { it is Notice.Say })
-        assertTrue(said.contains(Notice.CatalogueChanged))
+        // (the same lists: nothing tells the screens to read them again)
+        assertFalse(said.contains(Notice.CatalogueChanged))
         assertEquals(RefreshState.OK, again.refreshState.value)
         until("the tick goes") { again.refreshState.value == RefreshState.IDLE }
         val seen = again.refreshButton.seen.toList()
@@ -655,6 +657,98 @@ class ServicesTest {
             listOf(RefreshState.BUSY, RefreshState.OK, RefreshState.IDLE, RefreshState.BUSY, RefreshState.FAILED, RefreshState.IDLE, RefreshState.BUSY, RefreshState.OK, RefreshState.IDLE),
             seen,
         )
+    }
+
+    // ------------------------------------------------- a refresh under the open screens
+
+    /** The provider's movie list for HOME from now on, with a new film above the others. */
+    private fun addFilmAbove() {
+        val url = network.answers.keys.first { it.contains("get_vod_streams") && it.contains("tester") }
+        val film = """{"num":0,"name":"A Brand New Film (2026)","stream_id":"9901","stream_icon":"","rating":"6","added":"1700000000","category_id":"20","container_extension":"mkv"}"""
+        network.answers[url] = "[" + film + "," + network.answers[url]!!.trim().removePrefix("[")
+    }
+
+    /** The app's screens over [s]. */
+    private fun screens(s: RealServices, vararg routes: Route): AppState = AppState(s, Navigator(routes.toList()), scopes.last())
+
+    private suspend fun refreshed(s: RealServices, said: MutableList<Notice>) {
+        said.clear()
+        s.refresh()
+        until("the refresh ended") { said.any { it is Notice.Say } }
+        assertEquals(Notice.Say(MSG_REFRESHED), said.first { it is Notice.Say })
+    }
+
+    @Test
+    fun aRefreshKeepsPagesOnTheirTitles() = runBlocking {
+        val s = app()
+        s.start()
+        signInAndSync(s, "Home", HOME)
+        val said = heard(s)
+        val movies = s.brain.titles(Lists.MOVIES, emptyMap(), 0, 100).items
+        val film = movies.last()
+        val app = screens(s, Route.Movies, Route.Detail(film.id))
+        val key = app.pageKey(app.nav.current)
+        app.focused = "grid|" + film.id
+
+        // the same lists: they stay, Home and the title pages load again
+        refreshed(s, said)
+        assertEquals(0, app.lists)
+        assertEquals(1, app.refreshes)
+        assertEquals(Route.Detail(film.id), app.nav.current)
+
+        // a film added above it: every id moves, the page and the focus stay on the title
+        addFilmAbove()
+        refreshed(s, said)
+        assertEquals(1, app.lists)
+        assertEquals(2, app.refreshes)
+        val now = (app.nav.current as Route.Detail).id
+        assertNotEquals(film.id, now)
+        assertEquals(film.title, s.brain.titles(Lists.MOVIES, emptyMap(), 0, 100).items.first { it.id == now }.title)
+        assertEquals("the page keeps its place", key, app.pageKey(app.nav.current))
+        assertEquals("grid|$now", app.refocus)
+
+        // the film is gone: back in the list
+        val url = network.answers.keys.first { it.contains("get_vod_streams") && it.contains("tester") }
+        network.answers[url] = "[" + network.answers[url]!!.substring(1, network.answers[url]!!.indexOf('}') + 1) + "]"
+        refreshed(s, said)
+        assertEquals(Route.Movies, app.nav.current)
+        assertNull(app.refocus)
+    }
+
+    @Test
+    fun aRefreshWaitsForThePlayer() = runBlocking {
+        val s = app(againMs = 100)
+        s.start()
+        signInAndSync(s, "Home", HOME)
+        val said = heard(s)
+        val film = s.brain.titles(Lists.MOVIES, emptyMap(), 0, 100).items.last()
+        val app = screens(s, Route.Movies, Route.Detail(film.id))
+        addFilmAbove()
+        app.play(PlayRequest(PlayKind.MOVIE, film.id))
+        assertTrue(app.playing)
+        s.refresh()
+        delay(500)
+        // what plays keeps its id, nothing was replaced and nothing is said
+        assertEquals(0, app.refreshes)
+        assertEquals(film.title, s.brain.titles(Lists.MOVIES, emptyMap(), 0, 100).items.first { it.id == film.id }.title)
+        assertTrue(said.none { it is Notice.Say })
+        // once it is left, the refresh asked for runs
+        app.nav.back()
+        until("the refresh ran again") { said.any { it is Notice.Say } }
+        assertEquals(1, app.lists)
+        assertNotEquals(Route.Detail(film.id), app.nav.current)
+    }
+
+    @Test
+    fun aTitleOpenedDuringTheSwapOpensAtItsNewId() = runBlocking {
+        val app = AppState(app(), Navigator(listOf(Route.Movies)), scopes.last())
+        app.replaceLists {
+            app.openId("m0")
+            assertEquals(Route.Movies, app.nav.current);
+            { ids -> ids.map { if (it == "m0") "m1" else null } }
+        }
+        until("the page opened") { app.nav.current is Route.Detail }
+        assertEquals(Route.Detail("m1"), app.nav.current)
     }
 
     @Test

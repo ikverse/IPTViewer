@@ -17,7 +17,7 @@ use crate::{
 };
 use iptviewer_core::matches;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -259,6 +259,37 @@ impl Shared {
     }
 }
 
+/// What a refreshed catalogue keeps from the one it replaces: a title's or channel's id and a
+/// poster's slot are places in the provider's lists, which move when it adds or removes some.
+pub struct Moved {
+    /// an id in the catalogue before -> its id now (None: gone)
+    pub id: Box<dyn Fn(&str) -> Option<String>>,
+    /// (poster slot now, the slot before that holds the same picture)
+    pub slots: Vec<(usize, usize)>,
+}
+
+impl Moved {
+    /// "detail:m12", "play:s1:2:5", "playq:st4:1": the same act on the same title.
+    fn act(&self, act: &str) -> Option<String> {
+        let Some((verb, rest)) = act.split_once(':') else { return Some(act.to_string()) };
+        if !matches!(verb, "detail" | "play" | "mylist" | "fav" | "pv" | "playq") {
+            return Some(act.to_string());
+        }
+        self.key(rest).map(|k| format!("{verb}:{k}"))
+    }
+    /// "m12", "s1:2:5": the same position key.
+    fn key(&self, key: &str) -> Option<String> {
+        let (id, tail) = key.split_at(key.find(':').unwrap_or(key.len()));
+        (self.id)(id).map(|n| format!("{n}{tail}"))
+    }
+    /// "home/detail:m12#r2"
+    fn fid(&self, fid: &str) -> Option<String> {
+        let (scope, rest) = fid.split_once('/')?;
+        let (act, n) = rest.split_at(rest.find('#').unwrap_or(rest.len()));
+        self.act(act).map(|a| format!("{scope}/{a}{n}"))
+    }
+}
+
 struct Hist {
     screen: String,
     param: Option<String>,
@@ -333,8 +364,65 @@ fn col(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
+/// The coloured poster tile as a picture: the colour, the circle and the ellipse that `Art`
+/// draws (base.slint), cut to the tile's 10px corners on its 199px width.
+fn blank_tile(c: u32) -> Image {
+    const W: u32 = 266; // the tile's size at 1440p
+    const H: u32 = W * 3 / 2;
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(W, H);
+    let (w, h) = (W as f32, H as f32);
+    // how much of a pixel is inside, from its distance to the edge (positive inside)
+    let cover = |d: f32| (d + 0.5).clamp(0.0, 1.0);
+    let r = w * 10.0 / 199.0;
+    for (n, px) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((n as u32 % W) as f32 + 0.5, (n as u32 / W) as f32 + 0.5);
+        let circle = cover(w * 0.35 - (x - w * 0.85).hypot(y - (w * 0.35 - h * 0.3)));
+        // the ellipse (`Art`'s Path keeps its proportions, so it is 1.05 wide, not 1.2);
+        // its edge distance: its equation over its slope
+        let (ex, ey, rx, ry) = (x - w * 0.5, y - h * 1.1, w * 0.525, h * 0.35);
+        let f = (ex / rx).powi(2) + (ey / ry).powi(2) - 1.0;
+        let slope = 2.0 * (ex / (rx * rx)).hypot(ey / (ry * ry));
+        let ellipse = cover(-f / slope.max(1e-6));
+        let (dx, dy) = ((r - x.min(w - x)).max(0.0), (r - y.min(h - y)).max(0.0));
+        let corner = if dx > 0.0 && dy > 0.0 { cover(r - dx.hypot(dy)) } else { 1.0 };
+        let part = |shift: u32| {
+            let v = ((c >> shift) & 255) as f32;
+            let v = v + (255.0 - v) * 0.08 * circle;
+            (v * (1.0 - 0.22 * ellipse)).round() as u8
+        };
+        *px = slint::Rgba8Pixel { r: part(16), g: part(8), b: part(0), a: (corner * 255.0).round() as u8 };
+    }
+    Image::from_rgba8(buf)
+}
+
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// Moves a list that holds the rows `was` (first, end) to the rows `to`, keeping the ones in
+/// both and making the others with `make`. False when they share none: all are new.
+fn slide<R: Clone + 'static>(cur: &ModelRc<R>, was: (usize, usize), to: (usize, usize), mut make: impl FnMut(usize, usize) -> Vec<R>) -> bool {
+    use slint::Model;
+    let ((ca, cb), (a, b)) = (was, to);
+    let Some(vec) = cur.as_any().downcast_ref::<VecModel<R>>().filter(|v| a < cb && ca < b && v.row_count() == cb - ca) else { return false };
+    // the end first, so the indexes at the start stay right
+    for _ in b..cb {
+        vec.remove(vec.row_count() - 1);
+    }
+    if b > cb {
+        for row in make(cb, b) {
+            vec.push(row);
+        }
+    }
+    for _ in ca..a {
+        vec.remove(0);
+    }
+    if a < ca {
+        for (k, row) in make(a, ca).into_iter().enumerate() {
+            vec.insert(k, row);
+        }
+    }
+    true
 }
 
 fn ss(s: impl AsRef<str>) -> SharedString {
@@ -394,7 +482,8 @@ pub struct Controller {
     pub now_min: i32,
     hits: Option<Hits>,
     sync_state: [SyncRow; 4],
-    stills: HashMap<String, Image>,
+    /// left-off pictures by position key, and when each was last shown (`tile_clock`)
+    stills: HashMap<String, (Image, std::cell::Cell<u64>)>,
     /// Home's poster rows, by their place in `Vm.rows` (None for the other rows): the row's
     /// name and its titles' (id, fid). Posters are asked for only once a tile has been in view.
     home_lazy: RefCell<Vec<Option<(String, Vec<(String, SharedString)>)>>>,
@@ -404,6 +493,9 @@ pub struct Controller {
     /// it that are built now (first, end): only the rows near the view exist (version 3)
     lib_list: RefCell<Vec<usize>>,
     lib_win: std::cell::Cell<(usize, usize)>,
+    /// Live TV: the same (indices into the channels, and the rows built now)
+    live_list: RefCell<Vec<usize>>,
+    live_win: std::cell::Cell<(usize, usize)>,
     /// poster columns, wide columns and the stage width (whole pixels) last drawn with
     cols_drawn: (usize, usize, i32),
     /// the filters offered for each list ("movies", "series", "live"), and the values with
@@ -469,7 +561,16 @@ pub struct Controller {
     hero_ix: usize,
     hero_timer: Timer,
     /// the poster tiles' copies, round corners included, by poster slot (2026-12-21)
-    tiles: HashMap<usize, Image>,
+    tiles: RefCell<HashMap<usize, (Image, u64)>>,
+    /// goes up with every use of a tile copy: the second number in `tiles`, so the ones not
+    /// used for longest are freed first (2026-12-28)
+    tile_clock: Cell<u64>,
+    /// the coloured poster tiles, by colour
+    blanks: RefCell<HashMap<u32, Image>>,
+    /// posters asked for at full size (banner, title page, search): only these keep it
+    full_wanted: RefCell<HashSet<usize>>,
+    /// titles drawn without their picture so far: (id, poster slot)
+    no_pic: RefCell<HashMap<String, usize>>,
     /// Live TV › Matches: where the cards come from (the sample's when None and not real),
     /// the competition filter, each card's channels (station ids) by card id, team logos by
     /// address, and the live count last drawn (the clock redraws when it changes)
@@ -517,6 +618,8 @@ impl Controller {
             row_seen: RefCell::new(HashMap::new()),
             lib_list: RefCell::new(vec![]),
             lib_win: std::cell::Cell::new((0, 0)),
+            live_list: RefCell::new(vec![]),
+            live_win: std::cell::Cell::new((0, 0)),
             cols_drawn: (8, 5, 1920),
             facets_cache: RefCell::new(HashMap::new()),
             values_cache: RefCell::new(HashMap::new()),
@@ -566,7 +669,11 @@ impl Controller {
             team_logos: HashMap::new(),
             m_drawn: (0, -1),
             hero_timer: Timer::default(),
-            tiles: HashMap::new(),
+            tiles: RefCell::new(HashMap::new()),
+            tile_clock: Cell::new(0),
+            blanks: RefCell::new(HashMap::new()),
+            full_wanted: RefCell::new(HashSet::new()),
+            no_pic: RefCell::new(HashMap::new()),
         }
     }
 
@@ -614,10 +721,84 @@ impl Controller {
     fn stations_in(&self, cat: &str) -> Vec<&Station> {
         self.cat.stations.iter().filter(|s| cat == "All" || (cat == "Favourites" && s.fav) || s.cat == cat).collect()
     }
+    /// The poster tiles' copy of a poster, when it is loaded.
+    fn tile_copy(&self, i: usize) -> Option<Image> {
+        let mut tiles = self.tiles.borrow_mut();
+        let (img, used) = tiles.get_mut(&i)?;
+        self.tile_clock.set(self.tile_clock.get() + 1);
+        *used = self.tile_clock.get();
+        Some(img.clone())
+    }
+
+    /// A poster tile's picture and whether its corners are round already: the tiles' copy,
+    /// else the full poster. Not loaded: the title waits for it, and the app is asked for it
+    /// when `ask` is set.
+    fn tile_pic(&self, it: &Title, ask: bool) -> (Option<Image>, bool) {
+        let Some(i) = it.poster else { return (None, false) };
+        if let Some(t) = self.tile_copy(i) {
+            return (Some(t), true);
+        }
+        match self.cat.posters.get(i) {
+            None => return (None, false),
+            Some(img) if img.size().width > 0 => return (Some(img.clone()), false),
+            Some(_) => {}
+        }
+        self.no_pic.borrow_mut().insert(it.id.clone(), i);
+        if let Some(h) = self.hook.as_ref().filter(|_| ask) {
+            h(Hook::Poster(i));
+        }
+        (None, false)
+    }
+
+    /// Frees the tile copies not used for longest once there are more than TILES_MAX: they
+    /// come from the poster folder again when needed. Home and My list keep all of theirs
+    /// (they are drawn whole, so a freed one would be asked for at once).
+    fn free_tiles(&self) {
+        let mut tiles = self.tiles.borrow_mut();
+        if tiles.len() <= Self::TILES_MAX || matches!(self.screen.as_str(), "home" | "mylist") {
+            return;
+        }
+        let mut used: Vec<u64> = tiles.values().map(|t| t.1).collect();
+        used.sort_unstable();
+        let from = used[used.len() - Self::TILES_KEPT];
+        tiles.retain(|_, t| t.1 >= from);
+    }
+
+    /// Going to another screen frees the full posters (1.4 MB each at most) once there are
+    /// more than FULL_MAX: the new screen asks for the ones it shows.
+    fn free_full(&mut self) {
+        let mut full = self.full_wanted.borrow_mut();
+        if full.len() > Self::FULL_MAX && !self.tiles.borrow().is_empty() {
+            for i in full.drain() {
+                self.cat.posters[i] = Image::default();
+            }
+        }
+    }
+
+    /// A tile copy takes 0.6 MB at most.
+    const TILES_MAX: usize = 500;
+    const TILES_KEPT: usize = 400;
+    const FULL_MAX: usize = 60;
+    /// Left-off pictures kept when the screen changes (0.9 MB each at most).
+    const STILLS_KEPT: usize = 100;
+
+    /// Going to another screen frees the left-off pictures not shown for longest: the app is
+    /// asked for them again when they show.
+    fn free_stills(&mut self) {
+        if self.stills.len() <= Self::STILLS_KEPT {
+            return;
+        }
+        let mut used: Vec<u64> = self.stills.values().map(|s| s.1.get()).collect();
+        used.sort_unstable();
+        let from = used[used.len() - Self::STILLS_KEPT];
+        self.stills.retain(|_, s| s.1.get() >= from);
+    }
+
     /// A poster picture when it is loaded; otherwise asks the app for it.
     fn poster_img(&self, i: Option<usize>) -> Option<Image> {
         let i = i?;
         let img = self.cat.posters.get(i)?;
+        self.full_wanted.borrow_mut().insert(i);
         if img.size().width == 0 {
             if let Some(h) = &self.hook {
                 h(Hook::Poster(i));
@@ -629,13 +810,19 @@ impl Controller {
 
     /// The left-off picture for a position key, else the poster.
     fn still_img(&self, key: &str, it: &Title) -> Option<Image> {
-        if let Some(img) = self.stills.get(key) {
+        if let Some((img, used)) = self.stills.get(key) {
+            self.tile_clock.set(self.tile_clock.get() + 1);
+            used.set(self.tile_clock.get());
             return Some(img.clone());
         }
         if let Some(h) = &self.hook {
             h(Hook::Still(key.to_string()));
         }
-        self.poster_img(it.poster)
+        let pic = self.poster_img(it.poster);
+        if let (None, Some(i)) = (&pic, it.poster) {
+            self.no_pic.borrow_mut().insert(it.id.clone(), i);
+        }
+        pic
     }
 
     fn episodes_in(it: &Title, se: u32) -> u32 {
@@ -747,6 +934,8 @@ impl Controller {
     }
 
     fn set_focus(&mut self, fid: &str) {
+        self.list_reach(act_of(fid));
+        let placed = scope_of(fid) == "live" && self.live_row_of(act_of(fid)).is_some();
         self.focused = fid.to_string();
         let ui = self.ui();
         ui.global::<Nav>().set_focused(ss(fid));
@@ -754,7 +943,10 @@ impl Controller {
             let mut r = self.reg.borrow_mut();
             if r.contains(&[scope_of(fid)], fid) {
                 r.pending_scroll = None;
-                r.scroll_into_view(fid, fid.ends_with("#hero"))
+                !placed && r.scroll_into_view(fid, fid.ends_with("#hero"))
+            } else if placed {
+                r.pending_scroll = None;
+                false
             } else {
                 // not drawn yet: scroll once it reports where it is
                 r.pending_scroll = Some(fid.to_string());
@@ -775,6 +967,7 @@ impl Controller {
         nav.set_easing(SharedString::new());
         self.home_rows_scrolled();
         self.lib_scrolled();
+        self.live_scrolled();
         let off = self.reg.borrow().offset("home/main");
         ui.global::<Vm>().set_top_solid(self.screen == "home" && off > 8.0);
     }
@@ -849,6 +1042,7 @@ impl Controller {
 
     fn focus_act(&mut self, a: Option<&str>) -> bool {
         let Some(a) = a else { return false };
+        self.list_reach(a);
         let scopes = self.scopes();
         let found = self.reg.borrow().find_act(&scopes, a);
         if let Some(f) = found {
@@ -872,6 +1066,8 @@ impl Controller {
             let r = self.reg.borrow();
             r.find_act(&scopes, a).or_else(|| r.alive_act(&scopes, a))
         };
+        // a channel scrolled away from: its row is built when a key needs it
+        let found = found.or_else(|| self.live_row_of(a).map(|_| format!("live/{a}")));
         let Some(f) = found else { return false };
         self.focused = f.clone();
         self.ui().global::<Nav>().set_focused(ss(&f));
@@ -983,6 +1179,7 @@ impl Controller {
                 }
             }
             Ev::Resized => {
+                self.live_scrolled();
                 let ui = self.ui();
                 let max = ui.window().is_maximized() || ui.window().is_fullscreen();
                 ui.global::<Vm>().set_window_maximized(max);
@@ -1165,6 +1362,11 @@ impl Controller {
         if !self.keys_mode {
             self.keys_mode = true;
             self.preview_hint();
+        }
+        // the highlighted channel was scrolled far away with the wheel: go on from it
+        if (dir.is_some() || text == k(Key::Return) || text == " ") && scope_of(&self.focused) == "live" && !self.alive_focus() {
+            let a = act_of(&self.focused).to_string();
+            self.list_reach(&a);
         }
         if let Some(d) = dir {
             if self.live_panel_key(d) || self.settings_key(d) {
@@ -1712,6 +1914,8 @@ impl Controller {
             self.close_filter();
         }
         self.close_menu();
+        self.free_full();
+        self.free_stills();
         self.confirm = None;
         self.import_offer = None;
         // leaving an edit: the form forgets what it showed (a later Sign in starts empty)
@@ -1935,6 +2139,7 @@ impl Controller {
             }
             return;
         };
+        self.free_stills();
         self.screen = h.screen;
         self.param = h.param;
         self.season = h.season;
@@ -2085,13 +2290,11 @@ impl Controller {
     }
 
     fn poster_vm(&self, it: &Title, fid: SharedString) -> PosterVM {
-        let pic = self.poster_img(it.poster);
-        let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
-        let rounded = tile.is_some();
-        let pic = tile.or(pic);
+        let (pic, rounded) = self.tile_pic(it, true);
         let (imdb, votes) = self.imdb_badge(it);
         PosterVM {
             rounded,
+            blank: self.blanks.borrow_mut().entry(it.color).or_insert_with(|| blank_tile(it.color)).clone(),
             fid,
             id: ss(&it.id),
             listed: self.lib.in_list(&it.id),
@@ -2108,13 +2311,11 @@ impl Controller {
 
     /// The same, with a poster only if it is already loaded: nothing is asked for.
     fn poster_vm_quiet(&self, it: &Title, fid: SharedString) -> PosterVM {
-        let pic = it.poster.and_then(|i| self.cat.posters.get(i)).filter(|img| img.size().width > 0).cloned();
-        let tile = it.poster.and_then(|i| self.tiles.get(&i)).filter(|_| pic.is_some()).cloned();
-        let rounded = tile.is_some();
-        let pic = tile.or(pic);
+        let (pic, rounded) = self.tile_pic(it, false);
         let (imdb, votes) = self.imdb_badge(it);
         PosterVM {
             rounded,
+            blank: self.blanks.borrow_mut().entry(it.color).or_insert_with(|| blank_tile(it.color)).clone(),
             fid,
             id: ss(&it.id),
             listed: self.lib.in_list(&it.id),
@@ -2174,6 +2375,9 @@ impl Controller {
     /// The banner for one movie.
     fn hero_vm(&self, f: &Title) -> HeroVM {
         let pic = self.poster_img(f.poster);
+        if let (None, Some(i)) = (&pic, f.poster) {
+            self.no_pic.borrow_mut().insert(f.id.clone(), i);
+        }
         HeroVM {
             kicker: "Movie · Recently added".into(),
             title: ss(&f.title),
@@ -2425,31 +2629,31 @@ impl Controller {
             }
         }
         vm.set_live_matches(false);
-        let lf = self.filter_of("live");
-        let list: Vec<&Station> = self.stations_in(&self.live_cat).into_iter().filter(|st| Self::matches(&st.t, &lf)).collect();
-        let rows: Vec<ChanRowVM> = list
-            .iter()
-            .map(|st| ChanRowVM {
-                fid: al.id("live", &format!("play:{}", st.id), ""),
-                fav_fid: al.id("live", &format!("fav:{}", st.id), ""),
-                fav: st.fav,
-                num: ss(st.num.to_string()),
-                name: ss(&st.name),
-                dot: col(st.color),
-            })
-            .collect();
-        let empty = if !list.is_empty() {
+        let list = self.live_filtered();
+        let none = list.is_empty();
+        let at = |i: usize| self.cat.stations[i].id.clone();
+        // the channel the preview showed stays when it is still listed (Back from the player
+        // returns to its quality button)
+        let first = self.preview_id.clone().filter(|p| list.iter().any(|i| self.cat.stations[*i].id == *p)).or_else(|| list.first().map(|i| at(*i)));
+        let auto = list.first().map(|i| format!("live/play:{}", at(*i)));
+        *self.live_list.borrow_mut() = list;
+        // a shorter list than before: not scrolled past its end
+        let off = self.reg.borrow().offset("live/list");
+        if off > self.live_max() {
+            self.reg.borrow_mut().offsets.insert("live/list".into(), self.live_max());
+        }
+        let (a, b) = self.live_window_wanted();
+        let rows = self.live_rows(a, b, al);
+        self.live_win.set((a, b));
+        self.set_live_pads(vm, a, b);
+        let empty = if !none {
             String::new()
         } else if self.live_cat == "Favourites" && self.stations_in("Favourites").is_empty() {
             "No favourite channels yet. Open All and press the star beside a channel.".into()
         } else {
             "No channels match these filters.".into()
         };
-        // the channel the preview showed stays when it is still listed (Back from the player
-        // returns to its quality button)
-        let first = self.preview_id.clone().filter(|p| list.iter().any(|s| s.id == *p)).or_else(|| list.first().map(|s| s.id.clone()));
-        drop(list);
-        self.auto_screen = rows.first().map(|r| r.fid.to_string());
+        self.auto_screen = auto;
         vm.set_live_cats(model(cats));
         vm.set_live_rows(model(rows));
         vm.set_live_empty(ss(empty));
@@ -2465,6 +2669,140 @@ impl Controller {
                 vm.set_preview(PreviewVM::default());
             }
         }
+    }
+
+    /// A channel row's height (live.slint).
+    const LIVE_PITCH: f32 = 88.0;
+
+    /// The channels of the chosen category that match the filters (indices).
+    fn live_filtered(&self) -> Vec<usize> {
+        let (cat, f) = (&self.live_cat, self.filter_of("live"));
+        let here = |s: &Station| cat == "All" || (cat == "Favourites" && s.fav) || s.cat == *cat;
+        self.cat.stations.iter().enumerate().filter(|(_, s)| here(s) && Self::matches(&s.t, &f)).map(|(i, _)| i).collect()
+    }
+
+    /// The channel list's height on screen (live.slint).
+    fn live_h(&self) -> f32 {
+        self.ui().global::<Nav>().get_stage_h() - 120.0
+    }
+
+    /// How far the channel list scrolls (its rows and the 60px under them).
+    fn live_max(&self) -> f32 {
+        (self.live_list.borrow().len() as f32 * Self::LIVE_PITCH + 60.0 - self.live_h()).max(0.0)
+    }
+
+    /// The channel rows a screen shows, and the first one in view.
+    fn live_view(&self) -> (usize, usize) {
+        let seen = (self.live_h() / Self::LIVE_PITCH).ceil() as usize + 1;
+        let first = (self.reg.borrow().offset("live/list").max(0.0) / Self::LIVE_PITCH).floor() as usize;
+        (first.min(self.live_list.borrow().len()), seen)
+    }
+
+    /// The channel rows to build: the ones in view and a screen above and below.
+    fn live_window_wanted(&self) -> (usize, usize) {
+        let (first, seen) = self.live_view();
+        (first.saturating_sub(seen), (first + 2 * seen).min(self.live_list.borrow().len()))
+    }
+
+    fn live_rows(&self, a: usize, b: usize, al: &mut Alive) -> Vec<ChanRowVM> {
+        self.live_list.borrow()[a..b]
+            .iter()
+            .map(|i| &self.cat.stations[*i])
+            .map(|st| ChanRowVM {
+                fid: al.id("live", &format!("play:{}", st.id), ""),
+                fav_fid: al.id("live", &format!("fav:{}", st.id), ""),
+                fav: st.fav,
+                num: ss(st.num.to_string()),
+                name: ss(&st.name),
+                dot: col(st.color),
+            })
+            .collect()
+    }
+
+    /// The room the rows not built would take.
+    fn set_live_pads(&self, vm: &Vm, a: usize, b: usize) {
+        vm.set_live_pad_top(a as f32 * Self::LIVE_PITCH);
+        vm.set_live_pad_bottom((self.live_list.borrow().len() - b) as f32 * Self::LIVE_PITCH);
+    }
+
+    /// The channel list scrolled: build the rows that came near the view, drop the far ones
+    /// (2026-12-29: with every channel built, each step of the wheel took 15 ms).
+    fn live_scrolled(&self) {
+        let (ca, cb) = self.live_win.get();
+        if self.screen != "live" || cb == 0 {
+            return;
+        }
+        let (first, seen) = self.live_view();
+        let spare = seen / 2;
+        if (ca == 0 || first >= ca + spare) && (cb == self.live_list.borrow().len() || first + seen + spare <= cb) {
+            return;
+        }
+        let (a, b) = self.live_window_wanted();
+        use slint::Model;
+        let ui = self.ui();
+        let vm = ui.global::<Vm>();
+        let mut al = Alive::default();
+        if !slide(&vm.get_live_rows(), (ca, cb), (a, b), |x, y| self.live_rows(x, y, &mut al)) {
+            vm.set_live_rows(model(self.live_rows(a, b, &mut al)));
+        }
+        let mut reg = self.reg.borrow_mut();
+        let mut alive: HashSet<String> = reg.alive_of("live").into_iter().filter(|f| !matches!(act_of(f).split(':').next(), Some("play" | "fav"))).collect();
+        for r in vm.get_live_rows().iter() {
+            alive.insert(r.fid.to_string());
+            alive.insert(r.fav_fid.to_string());
+        }
+        reg.set_alive("live", alive);
+        drop(reg);
+        self.live_win.set((a, b));
+        self.set_live_pads(&vm, a, b);
+    }
+
+    /// The place in the channel list of the row "play:st4" or "fav:st4" is on.
+    fn live_row_of(&self, act: &str) -> Option<usize> {
+        if self.screen != "live" {
+            return None;
+        }
+        let id = act.strip_prefix("play:").or_else(|| act.strip_prefix("fav:"))?;
+        self.live_list.borrow().iter().position(|i| self.cat.stations[*i].id == id)
+    }
+
+    /// A channel, or a title whose row is not built, is about to get the focus: scroll to it,
+    /// with the room the focus keeps from the edges, which builds its row. (A channel's place
+    /// is worked out from the list: what its row reported can be from the list before.)
+    fn list_reach(&mut self, act: &str) {
+        let (zid, row, pitch, pad, h, margin, max) = if let Some(row) = self.live_row_of(act) {
+            ("live/list", row, Self::LIVE_PITCH, 0.0, self.live_h(), 100.0, self.live_max())
+        } else if let (true, Some(id)) = (matches!(self.screen.as_str(), "movies" | "series") && self.p.is_none(), act.strip_prefix("detail:")) {
+            let all = if self.screen == "movies" { &self.cat.movies } else { &self.cat.series };
+            let row = self.lib_list.borrow().iter().position(|i| all[*i].id == id).map(|n| n / self.poster_cols());
+            let (Some(row), Some(h)) = (row, self.reg.borrow().zones.get("lib/grid").map(|z| z.h)) else { return };
+            let (a, b) = self.lib_win.get();
+            if (a..b).contains(&row) {
+                return;
+            }
+            ("lib/grid", row, Self::LIB_PITCH, 20.0, h, 140.0, self.lib_max(h))
+        } else {
+            return;
+        };
+        let off = self.reg.borrow().offset(zid);
+        let top = row as f32 * pitch + pad;
+        let to = if top - off < margin {
+            top - margin
+        } else if top + pitch - off > h - margin {
+            top + pitch - h + margin
+        } else {
+            return;
+        };
+        if (to.clamp(0.0, max) - off).abs() < 0.01 {
+            return;
+        }
+        self.reg.borrow_mut().offsets.insert(zid.into(), to.clamp(0.0, max));
+        self.scrolled();
+    }
+
+    /// How far the Movies/Series grid scrolls in an area `h` high (library.slint).
+    fn lib_max(&self, h: f32) -> f32 {
+        (self.lib_list.borrow().len().div_ceil(self.poster_cols()) as f32 * Self::LIB_PITCH - 24.0 + 100.0 - h).max(0.0)
     }
 
     // ------------------------------------------------------------------ matches
@@ -2550,6 +2888,9 @@ impl Controller {
         vm.set_m_message(ss(if v.state == "ok" { "" } else { v.message.as_str() }));
         vm.set_m_retry_fid(ss(retry));
         vm.set_live_rows(model(vec![]));
+        self.live_list.borrow_mut().clear();
+        self.live_win.set((0, 0));
+        self.set_live_pads(vm, 0, 0);
         vm.set_live_empty(SharedString::new());
         self.preview_id = None;
         vm.set_preview(PreviewVM::default());
@@ -2759,34 +3100,11 @@ impl Controller {
         use slint::Model;
         let ui = self.ui();
         let vm = ui.global::<Vm>();
-        let cur = vm.get_lib_rows();
         let mut al = Alive::default();
         // the rows still wanted stay as they are (their tiles neither rebuild nor report
         // again); only the rows that came near the view are built (2026-12-21)
-        match cur.as_any().downcast_ref::<VecModel<PosterRowVM>>().filter(|_| a < cb && ca < b && cur.row_count() == cb - ca) {
-            Some(vec) => {
-                // the end first, so the indexes at the start stay right
-                if b < cb {
-                    for _ in b..cb {
-                        vec.remove(vec.row_count() - 1);
-                    }
-                } else if b > cb {
-                    for row in self.lib_rows(cb, b, &mut al) {
-                        vec.push(row);
-                    }
-                }
-                if a > ca {
-                    for _ in ca..a {
-                        vec.remove(0);
-                    }
-                } else if a < ca {
-                    for (k, row) in self.lib_rows(a, ca, &mut al).into_iter().enumerate() {
-                        vec.insert(k, row);
-                    }
-                }
-            }
-            // no row in common: all of them new
-            None => vm.set_lib_rows(model(self.lib_rows(a, b, &mut al))),
+        if !slide(&vm.get_lib_rows(), (ca, cb), (a, b), |x, y| self.lib_rows(x, y, &mut al)) {
+            vm.set_lib_rows(model(self.lib_rows(a, b, &mut al)));
         }
         // what can take the focus: the tiles of every built row
         let rows = vm.get_lib_rows();
@@ -2806,17 +3124,28 @@ impl Controller {
         self.set_lib_pads(&vm, a, b);
     }
 
+    /// The titles of Movies or Series that match its filters (indices).
+    fn lib_filtered(&self, key: &str) -> Vec<usize> {
+        let f = self.filter_of(key);
+        let all = if key == "movies" { &self.cat.movies } else { &self.cat.series };
+        all.iter().enumerate().filter(|(_, x)| Self::matches(&x.t, &f)).map(|(i, _)| i).collect()
+    }
+
     fn render_library(&mut self, vm: &Vm, al: &mut Alive) {
         let key = self.screen.clone();
         let all: &Vec<Title> = if key == "movies" { &self.cat.movies } else { &self.cat.series };
-        let f = self.filter_of(&key);
-        let idx: Vec<usize> = all.iter().enumerate().filter(|(_, x)| Self::matches(&x.t, &f)).map(|(i, _)| i).collect();
+        let idx = self.lib_filtered(&key);
         let list: Vec<&Title> = idx.iter().map(|i| &all[*i]).collect();
         vm.set_lib_title(ss(if key == "movies" { "Movies" } else { "Series" }));
         vm.set_lib_small(ss(format!("{} of {}", list.len(), all.len())));
         let none = list.is_empty();
         drop(list);
         *self.lib_list.borrow_mut() = idx;
+        // a shorter list than before: not scrolled past its end
+        let h = self.reg.borrow().zones.get("lib/grid").map(|z| z.h);
+        if let Some(max) = h.map(|h| self.lib_max(h)).filter(|m| self.reg.borrow().offset("lib/grid") > *m) {
+            self.reg.borrow_mut().offsets.insert("lib/grid".into(), max);
+        }
         let (a, b) = self.lib_window_wanted();
         let rows = self.lib_rows(a, b, al);
         self.lib_win.set((a, b));
@@ -2957,7 +3286,8 @@ impl Controller {
                 more_title = title;
             }
         }
-        let pic = self.poster_img(it.poster);
+        // the tiles' copy at once when the full poster is still to come
+        let pic = self.poster_img(it.poster).or_else(|| self.tile_copy(it.poster?));
         let d = DetailVM {
             is_series: is_s,
             color: col(it.color),
@@ -3608,21 +3938,198 @@ impl Controller {
 
     // ---------------------------------------------------------- data from the app
 
-    /// A new catalogue (after a sync). Screens showing a title that is gone go Home.
-    pub fn set_catalogue(&mut self, cat: Catalogue) {
+    /// A new catalogue. `moved`: it is the open provider's, refreshed: what is on screen stays
+    /// on the same titles, and the pictures that did not change stay loaded. (Never while
+    /// something plays: the app waits for the player to close.)
+    pub fn set_catalogue(&mut self, cat: Catalogue, moved: Option<Moved>) {
         self.waiting = None;
-        self.cat = cat;
-        self.tiles.clear();
+        let Some(mv) = moved else {
+            self.cat = cat;
+            self.tiles.borrow_mut().clear();
+            self.full_wanted.borrow_mut().clear();
+            self.stills.clear();
+            self.catalogue_replaced();
+            if self.screen == "detail" && self.param.as_deref().and_then(|id| self.find(id)).is_none() {
+                self.hist.clear();
+                self.screen = "home".into();
+                self.param = None;
+            }
+            self.hist.retain(|h| h.screen != "detail");
+            self.redraw_after_data();
+            return;
+        };
+        // where the lists stand: the highlighted title (or the first in view) of each
+        let here = self.list_anchor(&self.screen, &act_of(&self.focused).to_string(), None);
+        let back: Vec<Option<(String, usize)>> = self.hist.iter().map(|h| self.list_anchor(&h.screen, h.focus.as_deref().unwrap_or(""), Some(&h.offsets))).collect();
+        let old = std::mem::replace(&mut self.cat, cat);
+        // the pictures
+        {
+            let mut tiles = self.tiles.borrow_mut();
+            let mut full = self.full_wanted.borrow_mut();
+            let (was, wanted) = (std::mem::take(&mut *tiles), std::mem::take(&mut *full));
+            for (new, o) in &mv.slots {
+                if let Some(t) = was.get(o) {
+                    tiles.insert(*new, t.clone());
+                }
+                if wanted.contains(o) {
+                    full.insert(*new);
+                }
+                if let (Some(to), Some(img)) = (self.cat.posters.get_mut(*new), old.posters.get(*o)) {
+                    *to = img.clone();
+                }
+            }
+        }
+        self.stills = std::mem::take(&mut self.stills).into_iter().filter_map(|(k, v)| mv.key(&k).map(|k| (k, v))).collect();
+        // the episode lists read so far (the app asks again for the one on screen)
+        for t in old.series.iter().filter(|t| !t.seasons.is_empty()) {
+            let Some(id) = (mv.id)(&t.id) else { continue };
+            if let Some(n) = self.cat.series.iter_mut().find(|x| x.id == id) {
+                n.seasons = t.seasons.clone();
+                if let Some(names) = old.episode_names.get(&t.id) {
+                    self.cat.episode_names.insert(id, names.clone());
+                }
+            }
+        }
+        drop(old);
+        self.catalogue_replaced();
+        self.preview_id = self.preview_id.take().and_then(|id| (mv.id)(&id));
+        // the screens behind
+        let hist = std::mem::take(&mut self.hist);
+        for (mut h, anchor) in hist.into_iter().zip(back) {
+            if h.screen == "detail" {
+                match h.param.as_deref().and_then(|id| (mv.id)(id)) {
+                    Some(id) => h.param = Some(id),
+                    None => continue,
+                }
+            }
+            h.focus = h.focus.and_then(|a| mv.act(&a));
+            if let Some((zid, by, _)) = anchor.and_then(|a| self.list_shift(&h.screen, a, &mv)) {
+                if let Some(o) = h.offsets.iter_mut().find(|o| o.0 == zid) {
+                    o.1 = (o.1 + by).max(0.0);
+                }
+            }
+            self.hist.push(h);
+        }
+        // the open title is gone: back to its list
+        if self.screen == "detail" {
+            let was = self.param.take().unwrap_or_default();
+            self.param = (mv.id)(&was);
+            if self.param.is_none() {
+                let list = if was.starts_with('m') { "movies" } else { "series" };
+                self.hist.retain(|h| h.screen != list);
+                self.go(list, None, false);
+                return;
+            }
+        }
+        // the dialog asks about a title: closed when that is gone
+        if let Some((key, title, fid)) = self.forget.take() {
+            match mv.key(&key) {
+                Some(k) => self.forget = Some((k, title, mv.fid(&fid).unwrap_or(fid))),
+                None => self.ui().global::<Vm>().set_forget_show(false),
+            }
+        }
+        // this screen: the highlighted title stays where it is
+        let gone = here.as_ref().is_some_and(|(id, _)| (mv.id)(id).is_none());
+        let shift = here.and_then(|a| self.list_shift(&self.screen, a, &mv));
+        let focus = mv.fid(&self.focused);
+        if let Some((zid, by, id)) = shift {
+            let off = self.reg.borrow().offset(zid);
+            self.reg.borrow_mut().offsets.insert(zid.into(), (off + by).max(0.0));
+            self.focused = match focus {
+                Some(f) => f,
+                // it is gone: the one now in its place
+                None if gone && zid == "live/list" => format!("live/play:{id}"),
+                None => format!("lib/detail:{id}"),
+            };
+            if self.p.is_some() {
+                return;
+            }
+            self.render_screen(false);
+            let a = act_of(&self.focused).to_string();
+            if !self.focus_act_still(Some(&a)) {
+                self.focus_default();
+            }
+            self.scrolled();
+            return;
+        }
+        self.focused = focus.unwrap_or_default();
+        self.redraw_after_data();
+        // a tile that moved says so on the next frame: it is scrolled into view then
+        if !matches!(self.screen.as_str(), "live" | "movies" | "series") {
+            self.reg.borrow_mut().pending_scroll = Some(self.focused.clone()).filter(|f| !f.is_empty());
+        }
+    }
+
+    /// What was worked out from the catalogue before.
+    fn catalogue_replaced(&mut self) {
+        self.no_pic.borrow_mut().clear();
         self.facets_cache.borrow_mut().clear();
         self.values_cache.borrow_mut().clear();
         self.hits = None;
-        if self.screen == "detail" && self.param.as_deref().and_then(|id| self.find(id)).is_none() {
-            self.hist.clear();
-            self.screen = "home".into();
-            self.param = None;
+    }
+
+    /// In a long list (Live TV, Movies, Series): the title that should stay where it is, and
+    /// its place in the list: the highlighted one when it is in view, else the first in view
+    /// once scrolled. `offsets`: the scroll places of a screen that was left.
+    fn list_anchor(&self, screen: &str, focus: &str, offsets: Option<&Vec<(String, f32)>>) -> Option<(String, usize)> {
+        let (zid, pitch, cols, list) = self.long_list(screen)?;
+        let off = match offsets {
+            Some(o) => o.iter().find(|x| x.0 == zid).map(|x| x.1).unwrap_or(0.0),
+            None => self.reg.borrow().offset(zid),
+        };
+        let h = self.ui().global::<Nav>().get_stage_h();
+        let id = focus.split(':').nth(1).unwrap_or("");
+        let row = |n: usize| (n / cols) as f32 * pitch;
+        if let Some(n) = list.iter().position(|x| x == id).filter(|n| row(*n) + pitch > off && row(*n) < off + h) {
+            return Some((id.to_string(), n));
         }
-        self.hist.retain(|h| h.screen != "detail");
-        self.redraw_after_data();
+        let n = (off / pitch).floor() as usize * cols;
+        (off > 0.0).then(|| list.get(n).map(|id| (id.clone(), n))).flatten()
+    }
+
+    /// How far the list scrolls so that title stays put in the new catalogue, and its id now
+    /// (the title in its place when it is gone): (the area, how far, id).
+    fn list_shift(&self, screen: &str, (id, was): (String, usize), mv: &Moved) -> Option<(&'static str, f32, String)> {
+        let (zid, pitch, cols, list) = self.long_list(screen)?;
+        let now = (mv.id)(&id).and_then(|id| list.iter().position(|x| *x == id)).unwrap_or(was).min(list.len().checked_sub(1)?);
+        Some((zid, ((now / cols) as f32 - (was / cols) as f32) * pitch, list[now].clone()))
+    }
+
+    /// (scrolling area, row height, titles in a row, the ids listed) of a long list's screen.
+    fn long_list(&self, screen: &str) -> Option<(&'static str, f32, usize, Vec<String>)> {
+        Some(match screen {
+            "live" if self.live_cat != "Matches" => ("live/list", Self::LIVE_PITCH, 1, self.live_filtered().into_iter().map(|i| self.cat.stations[i].id.clone()).collect()),
+            "movies" | "series" => {
+                let all = if screen == "movies" { &self.cat.movies } else { &self.cat.series };
+                ("lib/grid", Self::LIB_PITCH, self.poster_cols(), self.lib_filtered(screen).into_iter().map(|i| all[i].id.clone()).collect())
+            }
+            _ => return None,
+        })
+    }
+
+    /// A refresh found the same catalogue: only Home's rows for the day can differ.
+    pub fn catalogue_unchanged(&mut self, day: i64) {
+        if self.cat.day != day {
+            self.cat.day = day;
+            self.cat.home_rows = crate::sample::home_rows(day);
+            if self.screen == "home" {
+                self.redraw_after_data();
+            }
+        }
+    }
+
+    /// Puts the focus on the control with this act (tests).
+    pub fn focus_on(&mut self, act: &str) -> bool {
+        self.focus_act(Some(act))
+    }
+    /// Is this position's left-off picture loaded? (tests)
+    pub fn has_still(&self, key: &str) -> bool {
+        self.stills.contains_key(key)
+    }
+
+    /// The title whose page is open.
+    pub fn open_page(&self) -> Option<&str> {
+        self.param.as_deref().filter(|_| self.screen == "detail")
     }
 
     /// Years, countries, languages, genres and IMDb ratings were found for the titles, in the
@@ -3656,12 +4163,17 @@ impl Controller {
         let arrived: HashSet<usize> = pics.iter().map(|(i, _, _)| *i).collect();
         for (i, img, tile) in pics {
             if let Some(slot) = self.cat.posters.get_mut(i) {
-                *slot = img;
+                // the full poster only where it is shown, or without a tiles' copy
+                if tile.is_none() || self.full_wanted.borrow().contains(&i) {
+                    *slot = img;
+                }
                 if let Some(t) = tile {
-                    self.tiles.insert(i, t);
+                    self.tile_clock.set(self.tile_clock.get() + 1);
+                    self.tiles.borrow_mut().insert(i, (t, self.tile_clock.get()));
                 }
             }
         }
+        self.free_tiles();
         // Live TV shows no posters: nothing to draw again (2026-12-21: it drew its whole
         // channel list again for every batch)
         if self.screen == "live" {
@@ -3707,28 +4219,30 @@ impl Controller {
     /// watching falls back on the poster): then the screen is drawn again.
     fn fill_posters(&self, arrived: &HashSet<usize>) -> bool {
         use slint::Model;
-        // the titles whose poster arrived, by id: one pass over the catalogue
-        let mut slot_of: HashMap<&str, usize> = HashMap::new();
-        for t in self.cat.movies.iter().chain(self.cat.series.iter()) {
-            if let Some(i) = t.poster.filter(|i| arrived.contains(i)) {
-                slot_of.insert(t.id.as_str(), i);
+        // the titles drawn without a picture whose poster arrived, by id
+        let mut slot_of: HashMap<String, usize> = HashMap::new();
+        self.no_pic.borrow_mut().retain(|id, i| {
+            let here = arrived.contains(i);
+            if here {
+                slot_of.insert(id.clone(), *i);
             }
-        }
+            !here
+        });
         if slot_of.is_empty() {
             return true;
         }
         let pic = |id: &str| slot_of.get(id).and_then(|i| self.cat.posters.get(*i)).filter(|img| img.size().width > 0).cloned();
-        let tile = |id: &str| slot_of.get(id).and_then(|i| self.tiles.get(i)).cloned();
+        let tile = |id: &str| slot_of.get(id).and_then(|i| self.tile_copy(*i));
         let fill = |m: &ModelRc<PosterVM>| {
             for r in 0..m.row_count() {
                 let Some(mut p) = m.row_data(r) else { continue };
                 if p.has_poster {
                     continue;
                 }
-                if let Some(img) = pic(&p.id) {
-                    let t = tile(&p.id);
-                    p.rounded = t.is_some();
-                    p.poster = t.unwrap_or(img);
+                let t = tile(&p.id);
+                p.rounded = t.is_some();
+                if let Some(img) = t.or_else(|| pic(&p.id)) {
+                    p.poster = img;
                     p.has_poster = true;
                     m.set_row_data(r, p);
                 }
@@ -3770,7 +4284,8 @@ impl Controller {
     /// Left-off pictures arrived: (position key, picture).
     pub fn set_stills(&mut self, pics: Vec<(String, Image)>) {
         for (k, img) in pics {
-            self.stills.insert(k, img);
+            self.tile_clock.set(self.tile_clock.get() + 1);
+            self.stills.insert(k, (img, std::cell::Cell::new(self.tile_clock.get())));
         }
         self.redraw_after_data();
     }

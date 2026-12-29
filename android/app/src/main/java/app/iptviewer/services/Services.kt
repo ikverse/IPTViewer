@@ -250,8 +250,28 @@ interface Services {
 
     // ----- what happens in the background
 
+    /** The app's screens, once there are any. */
+    var screens: Screens?
+        get() = null
+        set(_) {}
+
     /** The account found expired, or the catalogue refreshed in the background. */
     val notices: Flow<Notice> get() = emptyFlow()
+}
+
+/** After a refresh: where ids of the lists before are now (null: gone). */
+typealias Moved = suspend (List<Id>) -> List<Id?>
+
+/** What a refresh in the background needs of the screens ([AppState]). */
+interface Screens {
+    /** the player is open: the lists must stay as they are */
+    val playing: Boolean
+
+    /**
+     * Replaces the lists with [work] (null from it: they are as they were), then every open page
+     * and list follows its titles. A title opened meanwhile waits for it.
+     */
+    suspend fun replaceLists(work: suspend () -> Moved?)
 }
 
 /** Something the app learns in the background and the screens react to. */
@@ -259,7 +279,7 @@ sealed interface Notice {
     /** the open provider's account has ended: the Account expired screen */
     data object Expired : Notice
 
-    /** the catalogue was refreshed in the background: the screens load again */
+    /** My list, favourites or the watch history came from another device: the screens load again */
     data object CatalogueChanged : Notice
 
     /** years, genres, … or IMDb ratings were found: the badges now, the rest with [AppState.takeDetails] */

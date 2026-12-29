@@ -5,6 +5,7 @@
 // than wide stacks them: the poster beside the title, the episodes under.
 package app.iptviewer.wide
 
+import app.iptviewer.screens.keepFocus
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -137,7 +138,7 @@ private fun LazyListScope.rest(app: AppState, d: Detail, onSeason: (Int) -> Unit
                 }
             }
         }
-        items(d.episodes, key = { it.key }) { ep -> Episode(ep, d.colour, app.services.leftOff(ep.key) ?: ep.picture) { app.playEpisode(ep.key) } }
+        items(d.episodes, key = { it.key }) { ep -> Episode(ep, d.colour, app.services.leftOff(ep.key) ?: ep.picture, Modifier.keepFocus(app, "ep", ep.key)) { app.playEpisode(ep.key) } }
         if (d.seasons.isEmpty()) item("wait") { PcEmpty("The episode list has not arrived yet.") }
     } else if (d.more.isNotEmpty()) {
         item("more") {
@@ -146,7 +147,7 @@ private fun LazyListScope.rest(app: AppState, d: Detail, onSeason: (Int) -> Unit
                 val state = rememberLazyListState()
                 LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     items(d.more, key = { it.id }) { t ->
-                        PcPosterTile(t, app.picture(t.id, t.poster), 197.dp, { app.open(t) }, { app.tileMenu = TileMenu(t.id, t.title, t.listed) }, { app.heart(t.id, t.listed) })
+                        PcPosterTile(t, app.picture(t.id, t.poster), 197.dp, { app.open(t) }, { app.tileMenu = TileMenu(t.id, t.title, t.listed) }, { app.heart(t.id, t.listed) }, Modifier.keepFocus(app, "more", t.id))
                     }
                 }
             }
@@ -156,8 +157,8 @@ private fun LazyListScope.rest(app: AppState, d: Detail, onSeason: (Int) -> Unit
 
 /** An episode (.ep): 97 high on dark glass, the left-off picture with its bar, number, title, state. */
 @Composable
-private fun Episode(ep: EpisodeRow, colour: String, picture: String, onClick: () -> Unit) {
-    Pressable(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).height(97.dp), shape = RoundedCornerShape(8.dp), base = Color(0x800B0B0F), look = FocusLook.Fill) { look ->
+private fun Episode(ep: EpisodeRow, colour: String, picture: String, modifier: Modifier, onClick: () -> Unit) {
+    Pressable(onClick = onClick, modifier = modifier.fillMaxWidth().padding(bottom = 4.dp).height(97.dp), shape = RoundedCornerShape(8.dp), base = Color(0x800B0B0F), look = FocusLook.Fill) { look ->
         Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(144.dp, 81.dp).clip(RoundedCornerShape(6.dp)).background(Cinema.parse(colour))) {
                 Picture(picture, Modifier.fillMaxSize())

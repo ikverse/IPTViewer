@@ -155,6 +155,8 @@ export interface CatalogueSummary {
   series: number;
   /** when the lists were fetched (null: never) */
   lastSynced: Seconds | null;
+  /** only from `buildCatalogue`: false when the lists hold just what the catalogue before held */
+  changed?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -640,6 +642,10 @@ export interface Brain {
   loadCatalogue(bytes: Uint8Array): Promise<CatalogueSummary | null>;
   /** The catalogue's counts and sync time (null before one is built or loaded). */
   summary(): Promise<CatalogueSummary | null>;
+
+  /** Where these ids of the catalogue before the last `buildCatalogue` are now: the same title's
+   *  or channel's id (position keys keep their episode), null when it is gone. */
+  movedIds(ids: Id[]): Promise<(Id | null)[]>;
 
   // ----- Browsing -----
 

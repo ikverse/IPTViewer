@@ -184,6 +184,16 @@ export function settingsScreen(): Screen {
     engine.restore(layer);
   }
 
+  // after a refresh: when it was, and what the library holds now
+  app.onRefreshed(async () => {
+    if (!shown) return;
+    data = await brain().settings();
+    if (!shown) return;
+    draw();
+    if (engine.top() === layer && layer.active === panel) engine.restore(layer);
+    await readCounts();
+  });
+
   /** The library's totals for Provider's tiles; they are added when they arrive, so the screen never waits for them. */
   async function readCounts() {
     let c: number[] | null = null;

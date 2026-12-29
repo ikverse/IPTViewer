@@ -50,7 +50,7 @@ export function detailScreen(): Screen {
     const tabs = new FreeZone(tabsVp, {
       onFocus: tab => {
         const n = Number(tab.getAttribute('data-n'));
-        if (n !== season) { season = n; tabsTrack.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === tab)); fill(list, x.seasons[n]); }
+        if (n !== season) { season = n; tabsTrack.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === tab)); fill(list, (d || x).seasons[n]); }
       },
     });
     x.seasons.forEach((s, i) => {
@@ -64,12 +64,13 @@ export function detailScreen(): Screen {
     fill(list, x.seasons[season]);
   }
 
-  function fill(list: Strip, s: Season | undefined) {
+  function fill(list: Strip, s: Season | undefined, at = -1) {
     if (!s) { list.setItems([]); return; }
     // focus the episode to resume when the season holds it
     const want = d ? d.playId.split(':') : [];
     let keep = 0;
     if (want.length === 3 && Number(want[1]) === s.num) keep = Number(want[2]) - 1;
+    if (at >= 0) keep = at;
     list.setItems(s.episodes.map(e => ({
       size: 112, focusable: true,
       render: () => {
@@ -138,9 +139,42 @@ export function detailScreen(): Screen {
     });
   });
 
+  // after a refresh: the page of the same title, its seasons and episodes read again
+  app.onRefreshed(async moved => {
+    if (!d || !app.cur || app.cur.name !== 'detail') return;
+    const was = d;
+    const id = moved ? (await moved([was.id]))[0] : was.id;
+    if (!id || d !== was) return;
+    const x = await brain().detail(id);
+    if (d !== was || !app.cur || app.cur.name !== 'detail') return;
+    shownId = id;
+    const old = rightZones, act = layer.active;
+    const on = act && act === old.tabs ? 'tabs' : act && act === old.list ? 'list' : act && act === old.more ? 'more' : null;
+    const at = old.list ? old.list.index : -1;
+    const num = was.seasons[season] ? was.seasons[season].num : 0;
+    const more = old.more && old.more.last ? Array.prototype.indexOf.call(old.more.last.parentNode!.children, old.more.last) : -1;
+    paint(x);
+    clearRight();
+    season = Math.max(0, x.seasons.map(s => s.num).indexOf(num));
+    if (x.kind === 'series') {
+      drawSeries(x);
+      const same = x.seasons[season] && x.seasons[season].num === num;
+      if (same && at >= 0) fill(rightZones.list!, x.seasons[season], at);
+      const tabs = rightZones.tabs as FreeZone;
+      tabs.last = tabs.el.querySelectorAll('.tab')[season] as HTMLElement || null;
+    } else {
+      drawMore(x);
+      const z = rightZones.more;
+      if (z && more >= 0) { const l = z.items(); z.last = l[Math.min(more, l.length - 1)] || null; }
+    }
+    if (on) layer.active = rightZones[on] || btnZone;
+    if (engine.top() === layer && layer.active !== app.topZone) engine.restore(layer);
+  });
+
   let shownId = '';
   return {
     name: 'detail', el, layer,
+    stale() { shownId = ''; },
     async show(id: string, back: boolean) {
       app.solidTop(false);
       app.lightNav(id[0] === 's' ? 'series' : 'movies');

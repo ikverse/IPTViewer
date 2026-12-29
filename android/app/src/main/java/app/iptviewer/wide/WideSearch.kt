@@ -3,6 +3,7 @@
 // 2026-12-18), and the results across the full width under it in the PC's result style.
 package app.iptviewer.wide
 
+import app.iptviewer.screens.keepFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,7 +126,7 @@ private fun LazyListScope.results(app: AppState, q: String, r: SearchResults?, q
     if (r.channels.isNotEmpty()) {
         item("ch") { Head("Channels") }
         items(r.channels, key = { "c:" + it.id }) { c ->
-            Res(c.name, "", c.versionsLine, onClick = { app.services.rememberSearch(q); app.playChannel(c.id, 0, null) }) {
+            Res(c.name, "", c.versionsLine, modifier = Modifier.keepFocus(app, "search", c.id), onClick = { app.services.rememberSearch(q); app.playChannel(c.id, 0, null) }) {
                 Dot(c.colour, 44.dp, radius = 6.dp, picture = c.logo)
             }
         }
@@ -137,6 +138,7 @@ private fun LazyListScope.results(app: AppState, q: String, r: SearchResults?, q
         items(list, key = { "t:" + it.id }) { t ->
             Res(
                 t.title, listOf(label, t.caption).filter { it.isNotEmpty() }.joinToString(" · "), quals[t.id] ?: "", tall = true,
+                modifier = Modifier.keepFocus(app, "search", t.id),
                 onClick = { app.services.rememberSearch(q); app.open(t) },
                 onLongClick = { app.tileMenu = TileMenu(t.id, t.title, t.listed) },
             ) { Dot(t.colour, 60.dp, height = 90.dp, radius = 6.dp, picture = app.picture(t.id, t.poster)) }
@@ -149,8 +151,8 @@ private fun LazyListScope.results(app: AppState, q: String, r: SearchResults?, q
 
 /** A result (.res): 72 high (112 with a poster), picture, title, second line, side note. */
 @Composable
-private fun Res(title: String, sub: String, side: String, tall: Boolean = false, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, art: @Composable () -> Unit) {
-    Pressable(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().height(if (tall) 112.dp else 76.dp).padding(bottom = 4.dp), shape = RoundedCornerShape(8.dp), look = FocusLook.Fill) { look ->
+private fun Res(title: String, sub: String, side: String, tall: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, art: @Composable () -> Unit) {
+    Pressable(onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().height(if (tall) 112.dp else 76.dp).padding(bottom = 4.dp), shape = RoundedCornerShape(8.dp), look = FocusLook.Fill) { look ->
         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             art()
             Spacer(Modifier.width(18.dp))

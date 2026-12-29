@@ -130,6 +130,8 @@ data class CatalogueSummary(
     val series: Int,
     /** when the lists were fetched (null: never) */
     val lastSynced: Seconds? = null,
+    /** only from [Brain.buildCatalogue]: false when the lists hold just what the catalogue before held */
+    val changed: Boolean = true,
 )
 
 // ---------------------------------------------------------------------------- tiles and rows
