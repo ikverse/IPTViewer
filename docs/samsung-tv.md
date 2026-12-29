@@ -84,6 +84,8 @@ under Back).
 ## Remote
 - Arrows, OK, Back everywhere. Play/Pause, Stop, Rewind, Fast-forward in the player;
   CH+ / CH− change channel in the live player; number keys jump to 0–90% as on PC.
+- **Holding to seek** (Left/Right, Rewind/Fast-forward, or OK on −10s / +10s) goes faster the
+  longer it is held; the video jumps once, after the button is let go. A short press is 10 seconds.
 - **Holding OK on a tile** opens a small menu: "Add to my list" / "Remove from my list",
   and on a Continue watching tile also "Remove from Continue watching" (which asks first,
   as on the PC). A short OK opens the title as before.

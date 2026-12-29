@@ -7,6 +7,8 @@
 //
 // The remote: Play/Pause, Stop, Rewind and Fast-forward; CH+ / CH− change channel on live;
 // number keys jump to 0–90%; while the controls are hidden Left/Right jump 10 seconds.
+// Holding Left/Right, Rewind/Fast-forward or OK on −10s / +10s seeks faster and faster; the
+// video itself jumps once, after the button is let go.
 
 import { h, txt, icon, empty, clock } from '../components/dom.ts';
 import type { IconKind } from '../components/dom.ts';
@@ -22,6 +24,15 @@ import type { Screen } from '../app.ts';
 
 const HIDE_MS = 4000;
 const SAVE_MS = 10000;
+
+const TAP_S = 10;          // a short press
+const HOLD_SLOW = 20;      // seconds of film per second held, at the start of a hold
+const HOLD_RAMP_MS = 5000; // full speed after this long
+const HOLD_CROSS_S = 20;   // full speed crosses the whole film in this many seconds
+const HOLD_END_S = 10;     // a hold stops this long before the end
+const SETTLE_MS = 300;     // the video jumps this long after the button is let go
+const LOST_MS = 800;       // no repeat and no key-up for this long: taken as let go
+const PAIR_MS = 80;        // remotes that send up + down pairs while held: a gap this short is a hold
 
 export function playerScreen(): Screen {
   const layer = new Layer('player');
@@ -53,7 +64,7 @@ export function playerScreen(): Screen {
   const seekZone = layer.add(new FreeZone(timeRow, {
     onMove: (dir) => {
       if (dir !== 'left' && dir !== 'right') return false;
-      seekBy(dir === 'right' ? 10 : -10);
+      seekPress(dir === 'right' ? 1 : -1, dir);
       return true;
     },
   }));
@@ -83,6 +94,19 @@ export function playerScreen(): Screen {
     return bind(b, { ok });
   }
 
+  /** −10s / +10s: OK jumps 10 seconds, holding OK keeps going until it is let go */
+  function seekBtn(label: string, ic: IconKind, dir: 1 | -1): HTMLElement {
+    return bind(btn(label, ic, () => {}), {
+      ok: () => { seekPress(dir, null); seekLetGo(); },
+      hold: () => {
+        seekPress(dir, null);
+        clearTimeout(seekTimer); // OK sends no repeats: the key-up ends it
+        clearInterval(okTimer);
+        okTimer = window.setInterval(seekOn, 100);
+      },
+    });
+  }
+
   function drawControls(keep?: string) {
     if (!p) return;
     const want = keep || (document.activeElement && controls.contains(document.activeElement) ? (document.activeElement as HTMLElement).getAttribute('data-b') : null);
@@ -96,9 +120,9 @@ export function playerScreen(): Screen {
       if (p.versions.length > 1) add(btn('Quality', 'layers', openQuality));
       add(btn(c.fav ? 'Favourite' : 'Add to favourites', c.fav ? 'star-on' : 'star', toggleFav, false, 'fav'));
     } else {
-      add(btn('−10s', 'rewind', () => seekBy(-10)));
+      add(seekBtn('−10s', 'rewind', -1));
       add(btn(pl().paused() ? 'Play' : 'Pause', pl().paused() ? 'play' : 'pause', toggle, false, 'toggle'));
-      add(btn('+10s', 'forward', () => seekBy(10)));
+      add(seekBtn('+10s', 'forward', 1));
       if (p.versions.length > 1) add(btn('Quality', 'layers', openQuality));
       if (p.kind === 'episode') {
         add(btn('Episodes', 'list', openEpisodes));
@@ -134,7 +158,7 @@ export function playerScreen(): Screen {
   // ------------------------------------------------------------ the clock
   function paintTime() {
     if (!p || p.kind === 'live') return;
-    const pos = pl().position(), len = pl().length() || p.length;
+    const pos = seeking ? seeking.target : pl().position(), len = pl().length() || p.length;
     tLeft.textContent = clock(pos);
     tRight.textContent = clock(len);
     const pct = (len ? Math.min(100, pos / len * 100) : 0).toFixed(2) + '%';
@@ -171,6 +195,7 @@ export function playerScreen(): Screen {
 
   // ------------------------------------------------------------ playing
   async function start(id: string, version?: string) {
+    seekDrop();
     if (p) save();
     panel.close();
     p = await brain().play(id, version);
@@ -207,12 +232,92 @@ export function playerScreen(): Screen {
     showUi();
   }
 
-  function seekBy(d: number) {
-    if (!p || p.kind === 'live') return;
-    pl().seek(pl().position() + d);
-    paintTime();
-    toast(clock(pl().position()));
+  // ------------------------------------------------------------ seeking
+  // The bar and the time move at once; the video jumps once, after the button is let go, so
+  // the TV does not load every point on the way.
+  interface Seeking {
+    dir: 1 | -1;
+    /** the arrow or media key pressed; null for OK on −10s / +10s */
+    key: Key | null;
+    target: number;
+    /** where this press began, when, and when it last moved */
+    from: number; since: number; last: number;
+    /** let go at (0: still down) */
+    upAt: number;
   }
+  let seeking: Seeking | null = null;
+  let seekTimer = 0, okTimer = 0;
+  const seekLen = () => pl().length() || (p ? p.length : 0);
+
+  function seekShow() {
+    if (!seeking) return;
+    showUi();
+    paintTime();
+    toast(clock(seeking.target));
+  }
+
+  /** a key press, or its repeat while held */
+  function seekPress(dir: 1 | -1, key: Key | null) {
+    if (!p || p.kind === 'live') return;
+    const now = Date.now();
+    const s = seeking;
+    if (s && s.dir === dir && s.key === key && key && (!s.upAt || now - s.upAt < PAIR_MS)) {
+      s.upAt = 0;
+      // held: the focus goes to the bar, so Left / Right go on seeking after it is let go
+      if ((key === 'left' || key === 'right') && layer.active !== seekZone) engine.focus(layer, seekZone, null, null);
+      seekOn();
+    } else {
+      const from = s ? s.target : pl().position();
+      const len = seekLen();
+      const to = Math.max(0, from + dir * TAP_S);
+      offerAsk++; // an answer still on its way is about the old place
+      clearInterval(okTimer);
+      seeking = { dir, key, target: len ? Math.min(len - 1, to) : to, from, since: now, last: now, upAt: 0 };
+      seekShow();
+    }
+    clearTimeout(seekTimer);
+    seekTimer = window.setTimeout(seekCommit, LOST_MS);
+  }
+
+  /** a hold moves on: slow at first, full speed after HOLD_RAMP_MS */
+  function seekOn() {
+    const s = seeking;
+    if (!s) return;
+    const now = Date.now(), len = seekLen();
+    const full = Math.max(HOLD_SLOW, len / HOLD_CROSS_S);
+    const t = Math.min(1, (now - s.since) / HOLD_RAMP_MS);
+    // the wait before the first repeat does not count as a leap
+    const step = (HOLD_SLOW + (full - HOLD_SLOW) * t * t) * Math.min(250, now - s.last) / 1000;
+    s.last = now;
+    if (s.dir < 0) s.target = Math.max(0, s.target - step);
+    else s.target = len ? Math.min(Math.max(s.from, len - HOLD_END_S), s.target + step) : s.target + step;
+    seekShow();
+  }
+
+  function seekLetGo() {
+    if (!seeking || seeking.upAt) return;
+    seeking.upAt = Date.now();
+    clearInterval(okTimer);
+    clearTimeout(seekTimer);
+    seekTimer = window.setTimeout(seekCommit, SETTLE_MS);
+  }
+
+  /** the video goes where the bar is */
+  function seekCommit() {
+    const s = seeking;
+    seekDrop();
+    if (!s || !p) return;
+    pl().seek(s.target);
+    paintTime();
+  }
+
+  function seekDrop() {
+    clearInterval(okTimer);
+    clearTimeout(seekTimer);
+    seeking = null;
+  }
+  document.addEventListener('keyup', seekLetGo, true);
+  window.addEventListener('blur', seekLetGo); // the key-up may never come
 
   async function zap(step: number) {
     if (!p || p.kind !== 'live') return;
@@ -242,6 +347,7 @@ export function playerScreen(): Screen {
 
   function failed() {
     if (!p) return;
+    seekDrop();
     buffer.hidden = true;
     video.classList.add('dead');
     empty(errBox);
@@ -368,7 +474,7 @@ export function playerScreen(): Screen {
       if (!showing) return;
       buffer.hidden = true;
       paintTime();
-      checkSkip();
+      if (!seeking) checkSkip();
       // Play / Pause follows what the player is doing
       if (p && p.kind !== 'live' && pl().paused() !== lastPaused) { lastPaused = pl().paused(); drawControls(); }
     });
@@ -377,13 +483,14 @@ export function playerScreen(): Screen {
     pl().on('error', () => { if (showing) failed(); });
     pl().on('ended', () => {
       if (!showing || !p) return;
+      seekDrop();
       save();
       if (p.kind === 'episode') brain().nextEpisode(p.id).then(n => { if (n) start(n); else app.back(); });
       else app.back();
     });
     platform().onBackground(hidden => {
       if (!showing || !p) return;
-      if (hidden) { if (p.kind !== 'live') { pl().pause(); save(); drawControls(); } }
+      if (hidden) { seekCommit(); if (p.kind !== 'live') { pl().pause(); save(); drawControls(); } }
     });
   }
 
@@ -392,13 +499,15 @@ export function playerScreen(): Screen {
     if (!p) return false;
     const wasHidden = !uiShown;
     showUi();
+    // a held key goes on seeking, wherever the focus is
+    if (seeking && k === seeking.key && (k === 'left' || k === 'right')) { seekPress(seeking.dir, k); return true; }
     switch (k) {
       case 'playPause': toggle(); return true;
       case 'play': if (p.kind !== 'live' && pl().paused()) toggle(); return true;
       case 'pause': if (p.kind !== 'live' && !pl().paused()) toggle(); else if (p.kind === 'live') toast('Live channels cannot be paused'); return true;
       case 'stop': app.back(); return true;
-      case 'rewind': seekBy(-10); return true;
-      case 'fastForward': seekBy(10); return true;
+      case 'rewind': seekPress(-1, k); return true;
+      case 'fastForward': seekPress(1, k); return true;
       case 'channelUp': zap(1); return true;
       case 'channelDown': zap(-1); return true;
       // headphones' and the remote's track buttons (not in the mockup): channels on live TV,
@@ -409,6 +518,7 @@ export function playerScreen(): Screen {
     if (k >= '0' && k <= '9' && k.length === 1) {
       if (p.kind === 'live') return true;
       const len = pl().length() || p.length;
+      seekDrop();
       pl().seek(len * Number(k) / 10);
       paintTime();
       toast(`${Number(k) * 10}% · ${clock(pl().position())}`);
@@ -419,7 +529,7 @@ export function playerScreen(): Screen {
       if (k === 'back') return false;
       // the first key while the controls are hidden only brings them back, except
       // Left / Right, which jump 10 seconds as on the PC
-      if (k === 'left' || k === 'right') { if (p.kind === 'live') zap(k === 'right' ? 1 : -1); else seekBy(k === 'right' ? 10 : -10); }
+      if (k === 'left' || k === 'right') { if (p.kind === 'live') zap(k === 'right' ? 1 : -1); else seekPress(k === 'right' ? 1 : -1, k); }
       if (offer && !skipB.hidden && (k === 'ok')) { engine.focus(layer, skipZone, null, null); }
       return true;
     }
@@ -441,6 +551,7 @@ export function playerScreen(): Screen {
       start(arg.id, arg.version);
     },
     leave() {
+      seekCommit();
       save();
       showing = false;
       clearTimeout(hideTimer);

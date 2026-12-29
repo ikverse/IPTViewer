@@ -517,6 +517,69 @@ if (want("film")) await section("A film: stream error, another version, pause, r
   await until(async () => (await screen()) === "player", 4000);
   await until(async () => /Resuming from/.test(await toastText()), 3000);
   check("playing it again resumes (5 s earlier)", /Resuming from/.test(await toastText()), await toastText());
+  // holding seeks faster and faster, and the video jumps once, after the button is let go
+  const secs = (t) => t.split(":").reduce((n, x) => n * 60 + Number(x), 0);
+  const clockNow = async () => secs(await ev(`document.querySelector('#player .ptime span').textContent`));
+  const press = (type, k, repeat = false) => ev(`document.dispatchEvent(new KeyboardEvent('${type}',{key:'${KEYS[k]}',repeat:${repeat},bubbles:true}))`);
+  const holdFor = async (k, ms) => {
+    const at = [await clockNow()];
+    await press("keydown", k);
+    await sleep(500);
+    at.push(await clockNow());
+    const t0 = Date.now(), seen = [];
+    while (Date.now() - t0 < ms) {
+      await sleep(80);
+      await press("keydown", k, true);
+      seen.push([Date.now(), await clockNow()]);
+    }
+    at.push(seen[seen.length - 1][1]);
+    await press("keyup", k);
+    // film seconds per second held, over the first and the last quarter
+    const q = Math.floor(seen.length / 4), rate = (x, y) => Math.abs(y[1] - x[1]) / ((y[0] - x[0]) / 1000);
+    at.rates = [rate(seen[0], seen[q]), rate(seen[seen.length - 1 - q], seen[seen.length - 1])];
+    return at;
+  };
+  // it may open on the copy that cannot play on a PC: wait for the film's length or the error
+  const known = () => ev(`!/^0:00$/.test(document.querySelector('#player .ptime span:last-child').textContent)`);
+  const broken = () => ev(`!document.querySelector('#player .perror').hidden`);
+  await until(async () => (await broken()) || (await known()), 45000);
+  if (await broken()) {
+    console.log("       (the first copy failed, as it does on a PC: trying the other)");
+    await pressUntil("right", async () => (await active()) === "Try another version", 4);
+    await key("ok");
+    await until(async () => !(await broken()) && (await known()) && (await clockNow()) >= 2, 15000);
+  }
+  await key("down");
+  await pressUntil("up", () => activeIn("#player .seek"), 3);
+  const t1 = await clockNow();
+  await key("right");
+  await sleep(600);
+  const t2 = await clockNow();
+  check("a short press on the time bar moves 10 seconds", t2 - t1 >= 9 && t2 - t1 <= 13, `${t1} → ${t2}`);
+  // the stand-in film is 10 minutes long: 20 seconds per second at first, 30 at full speed
+  const f = await holdFor("right", 6000);
+  await sleep(700);
+  const landed = await clockNow();
+  check("holding Right speeds up", f.rates[1] > f.rates[0] * 1.2 && f[2] - f[0] > 100, `${f.join(" → ")} · ${f.rates.map((r) => r.toFixed(1)).join(" → ")} s per second · length ${await ev(`document.querySelector('#player .ptime span:last-child').textContent`)}`);
+  check("the film goes where the bar was let go", Math.abs(landed - f[2]) <= 4, `${f[2]} → ${landed}`);
+  const b = await holdFor("left", 1200);
+  await sleep(700);
+  check("holding Left goes back", b[2] < b[0] - 20 && Math.abs((await clockNow()) - b[2]) <= 4, b.join(" → "));
+  // from hidden controls: the hold must not walk along the buttons
+  await until(() => ev(`document.getElementById('player').classList.contains('hideui')`), 6000);
+  const hid = await holdFor("right", 800);
+  check("a hold from hidden controls keeps seeking", hid[2] > hid[1] + 5 && await activeIn("#player .seek"), `${hid.join(" → ")} · ${await active()}`);
+  await sleep(500);
+  // holding OK on +10s
+  await key("down");
+  await pressUntil("right", async () => (await active()) === "+10s", 5);
+  await pressUntil("left", async () => (await active()) === "+10s", 5);
+  const o1 = await clockNow();
+  await key("ok", 2000);
+  await sleep(500);
+  const o2 = await clockNow();
+  await sleep(700);
+  check("holding OK on +10s seeks until it is let go", o2 - o1 > 25 && (await clockNow()) - o2 <= 3, `${o1} → ${o2} → ${await clockNow()}`);
   await key("back");
   await sleep(500);
 });
