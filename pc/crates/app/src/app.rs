@@ -2197,7 +2197,7 @@ fn favourite_channels(lib: &Library) -> HashSet<String> {
 
 /// Runs `f` on the real (winit) window; nothing on the tests' headless one.
 /// The window's Windows handle, so a dialog belongs to it (0 with no real window).
-fn owner_of(w: &slint::Window) -> isize {
+pub(crate) fn owner_of(w: &slint::Window) -> isize {
     let mut h = 0;
     with_winit(w, |ww| {
         use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};

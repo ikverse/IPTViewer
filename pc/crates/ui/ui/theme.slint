@@ -81,6 +81,19 @@ export global Nav {
     // scroll offsets of the scrolling areas, kept in Rust; rev changes when any of them moves
     in property <int> scroll-rev;
     pure callback scroll-of(/* zid */ string, /* rev */ int) -> length;
+    // Touch screens (PC addition, 2026-12-29, src/touch.rs): true from a finger's touch until
+    // the mouse moves or a key is pressed. Nothing shows a highlight then, the arrows that come
+    // with the mouse stay away, and the tile buttons always show, as in the Android app.
+    in property <bool> touch;
+    // a flicked list glides on: AppWindow calls `frame` before each picture meanwhile
+    in property <bool> gliding;
+    callback frame(/* ms */ float);
+    // the Home banner follows the finger sideways
+    in property <length> hero-dx;
+    // the sign-in boxes move up by this, so the touch keyboard does not cover the field
+    in-out property <length> lift;
+    // the edit menu of a sign-in field is open
+    in-out property <bool> edit-open;
     // version 3: does the text have Arabic letters? Such text names Noto Sans Arabic itself,
     // so the asked weight is used (as a fallback font it was drawn at the regular weight)
     pure callback is-arabic(/* text */ string) -> bool;

@@ -78,7 +78,7 @@ export component HomeScreen inherits Rectangle {
                     background: Vm.hero.color;
                     // `.heroart img`: right 200px, top 116px, height 410px, radius 10px
                     if Vm.hero.has-poster: Rectangle {
-                        x: Nav.stage-w - 200px - self.width;
+                        x: Nav.stage-w - 200px - self.width + Nav.hero-dx;
                         y: 116px;
                         height: 410px;
                         width: 410px * 2 / 3;
@@ -105,7 +105,7 @@ export component HomeScreen inherits Rectangle {
                 }
                 // `.herotext`: left 80px, top 136px, 920px wide, column gap 16px
                 VerticalLayout {
-                    x: 80px;
+                    x: 80px + Nav.hero-dx;
                     y: 136px;
                     width: 920px;
                     height: self.preferred-height;
@@ -150,6 +150,11 @@ export component HomeScreen inherits Rectangle {
                             background: i == Vm.hero.index ? T.coral : rgba(244, 242, 238, dta.has-hover ? 0.7 : 0.35);
                             animate width { duration: 200ms; }
                             dta := TouchArea {
+                                // 10px dots: a finger gets the room around them
+                                x: Nav.touch ? -5px : 0px;
+                                y: Nav.touch ? -20px : 0px;
+                                width: parent.width - 2 * self.x;
+                                height: parent.height - 2 * self.y;
                                 mouse-cursor: pointer;
                                 clicked => { Nav.page("home/hero-dot", i); }
                                 pointer-event(e) => { if MouseBack.take(e) { return; } }
@@ -159,13 +164,13 @@ export component HomeScreen inherits Rectangle {
                 }
                 // with the mouse over the banner, round arrows at its sides show the movie
                 // before or after (the keys: Left on Play, Right on Add to my list)
-                if hta.has-hover && Vm.hero.count > 1: Chevron {
+                if hta.has-hover && !Nav.touch && Vm.hero.count > 1: Chevron {
                     x: 12px;
                     y: 300px - self.height / 2;
                     right: false;
                     clicked => { Nav.page("home/hero", -1); }
                 }
-                if hta.has-hover && Vm.hero.count > 1: Chevron {
+                if hta.has-hover && !Nav.touch && Vm.hero.count > 1: Chevron {
                     x: Nav.stage-w - 12px - self.width;
                     y: 300px - self.height / 2;
                     right: true;

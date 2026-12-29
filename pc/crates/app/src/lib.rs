@@ -22,4 +22,5 @@ pub mod providers;
 pub mod search;
 pub mod secrets;
 pub mod store;
+pub mod touch;
 pub mod update;

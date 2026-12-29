@@ -25,6 +25,11 @@ component TileButton inherits Rectangle {
         tint: t.has-hover ? T.ground : root.tint;
     }
     t := TouchArea {
+        // a finger gets a larger target (the two buttons of a wide tile are 10px apart)
+        x: Nav.touch ? -5px : 0px;
+        y: Nav.touch ? -12px : 0px;
+        width: root.width - 2 * self.x;
+        height: root.height - 2 * self.y;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         pointer-event(e) => { if MouseBack.take(e) { return; } }
@@ -119,7 +124,7 @@ export component PosterTile inherits Focusable {
             s: root.s;
         }
         // enlarged: the heart adds it to My list or takes it off
-        if root.focused && root.vm.heart: TileButton {
+        if (root.focused || Nav.touch) && root.vm.heart: TileButton {
             x: box.width - 12px * root.s - self.width;
             y: 12px * root.s;
             icon: root.vm.listed ? IconKind.heart-on : IconKind.heart;
@@ -215,13 +220,13 @@ export component WideTile inherits Focusable {
             s: root.s;
         }
         // enlarged: My list, and remove it from Continue watching (asks first) in the corner
-        if root.focused: TileButton {
+        if root.focused || Nav.touch: TileButton {
             x: box.width - 12px * root.s - self.width;
             y: 12px * root.s;
             icon: IconKind.cross;
             clicked => { Api.tile-button("cross", root.vm.key); }
         }
-        if root.focused: TileButton {
+        if root.focused || Nav.touch: TileButton {
             x: box.width - 12px * root.s - 44px - 10px - self.width;
             y: 12px * root.s;
             icon: root.vm.listed ? IconKind.heart-on : IconKind.heart;
@@ -306,9 +311,11 @@ component ChName inherits Rectangle {
 // holds the number and the name only, the name centred.
 export component ChanRow inherits Focusable {
     in property <ChanRowVM> vm;
+    // the preview shows: with touch, the channel it shows is marked (a second tap plays it)
+    in property <bool> previews;
     height: 88px;
     border-radius: 8px;
-    background: root.focused ? T.text : transparent;
+    background: root.focused ? T.text : Nav.touch && root.previews && Nav.focused == root.fid ? T.surface-on : transparent;
     Text {
         x: 18px;
         y: 0;

@@ -76,6 +76,15 @@ export component AppWindow inherits Window {
         }
     }
 
+    // a flicked list or the banner moves once per picture (src/touch.rs)
+    if Nav.gliding: Rectangle {
+        width: 0;
+        height: 0;
+        // (within a minute: a day's worth of milliseconds is too long for a float)
+        property <float> ms: Math.mod(animation-tick(), 60s) / 1ms;
+        changed ms => { Nav.frame(self.ms); }
+    }
+
     keys := FocusScope {
         key-pressed(e) => {
             if Api.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, e.repeat) {

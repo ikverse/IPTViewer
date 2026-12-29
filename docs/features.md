@@ -86,6 +86,7 @@ Marks: ✅ done · 🔨 being built · ⬜ not yet · — not on this device (re
 | **Device only** | | | | | | |
 | Own window buttons, drag, resize, any window shape | device | ✅ | — | — | — | PC only |
 | Mouse: hover arrows, wheel, drag, click video, right-click Paste | device | ✅ | — | — | ✅ | PC. Android (2026-12-18): hover arrows on rows, the wheel, hover highlighting with the tile buttons, a click on the video shows and hides the controls (moving the mouse over it shows them), right-click Paste in fields |
+| Touch screen (2026-12-29): a finger scrolls every page, list, row and panel with Android's own glide, and a touch stops it; no highlight or hover arrows, and the tile buttons always show, until the mouse moves or a key is pressed; a swipe turns the Home banner; Live TV's first tap previews and the second plays (one tap with no preview); in the player a tap shows or hides the controls, a double tap jumps 10 s, a swipe up or down changes the live channel, and the time and volume bars drag | device | ✅ | — | — | ✅ | **Not in the mockup**. PC: for laptops with a touch screen (`pc/crates/ui/src/touch.rs`). A tap on a sign-in field opens Windows' touch keyboard, holding it opens the Paste menu. Left out: Android's press-and-hold menus on tiles and channels, and moving or resizing the window by finger |
 | Copy and paste in fields | device | ✅ | — | — | ✅ | Android: the system text menu |
 | Back on Home: "Press Back again to exit" | device | — | ⬜ | ⬜ | ✅ | |
 | Phone layout (bottom bar) | screens | — | — | — | ✅ | |

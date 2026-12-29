@@ -16,6 +16,7 @@ pub mod headless;
 pub mod library;
 pub mod sample;
 pub mod search;
+pub mod touch;
 
 use controller::{Controller, Ev, Shared};
 use focus::{Item, Zone};
@@ -35,11 +36,7 @@ impl Screens {
         let window = AppWindow::new()?;
         let reg = Rc::new(RefCell::new(focus::Registry::default()));
         let cat = sample::catalogue();
-        let shared = Rc::new_cyclic(|me| Shared {
-            ctrl: RefCell::new(Controller::new(&window, me.clone(), reg.clone(), cat)),
-            queue: RefCell::new(Default::default()),
-            reg: reg.clone(),
-        });
+        let shared = Rc::new_cyclic(|me| Shared::new(Controller::new(&window, me.clone(), reg.clone(), cat), reg.clone()));
         wire(&window, &shared);
         let s = Screens { window, shared };
         s.with(|c| {
@@ -61,11 +58,7 @@ impl Screens {
     ) -> Result<Self, slint::PlatformError> {
         let window = AppWindow::new()?;
         let reg = Rc::new(RefCell::new(focus::Registry::default()));
-        let shared = Rc::new_cyclic(|me| Shared {
-            ctrl: RefCell::new(Controller::new_with(&window, me.clone(), reg.clone(), cat, store, true)),
-            queue: RefCell::new(Default::default()),
-            reg: reg.clone(),
-        });
+        let shared = Rc::new_cyclic(|me| Shared::new(Controller::new_with(&window, me.clone(), reg.clone(), cat, store, true), reg.clone()));
         wire(&window, &shared);
         let s = Screens { window, shared };
         s.with(|c| {
@@ -117,6 +110,20 @@ impl Screens {
     /// transparent and hide the screens behind it.
     pub fn set_video_underlay(&self, on: bool) {
         self.window.global::<Vm>().set_video_underlay(on);
+    }
+
+    /// A finger on a touch screen (see src/touch.rs): `x`, `y` in the window's logical pixels,
+    /// `ms` from any clock that only goes up. The caller keeps the event from Slint.
+    pub fn touch(&self, id: u64, phase: touch::Phase, x: f32, y: f32, ms: f64) -> touch::Touched {
+        touch::event(&self.shared, &self.window, id, phase, x, y, ms)
+    }
+
+    /// The mouse moved, clicked or scrolled: today's mouse look comes back.
+    pub fn mouse_used(&self) {
+        if self.shared.ctrl.try_borrow().is_ok_and(|c| c.touch) {
+            touch::stop(&self.shared, &self.window);
+            self.with(|c| c.set_touch(false));
+        }
     }
 
     pub fn focused(&self) -> String {
@@ -178,12 +185,20 @@ fn wire(w: &AppWindow, sh: &Rc<Shared>) {
     let s = Rc::downgrade(sh);
     nav.on_hover(move |fid| {
         if let Some(s) = s.upgrade() {
+            // a finger never hovers (Slint still says so around a tap): touch.rs moves the focus
+            if s.ctrl.try_borrow().is_ok_and(|c| c.touch) {
+                return;
+            }
             s.post(Ev::Hover(fid.to_string()));
         }
     });
     let s = Rc::downgrade(sh);
     let ww_ = w.as_weak();
     nav.on_wheel(move |zid, dx, dy| {
+        // touch only asks which area this is
+        if let Some(p) = s.upgrade().as_ref().and_then(|s| s.probe.borrow_mut().as_mut().map(|p| p.push(zid.to_string()))) {
+            return p;
+        }
         let k = ww_.upgrade().map(|w| w.global::<Nav>().get_stage_scale()).unwrap_or(1.0);
         // a sideways row sends its sideways amount as dx
         let d = if dy != 0.0 { dy } else { dx };
@@ -202,6 +217,13 @@ fn wire(w: &AppWindow, sh: &Rc<Shared>) {
     nav.on_page(move |zid, dir| {
         if let Some(s) = s.upgrade() {
             s.post(Ev::Page(zid.to_string(), dir));
+        }
+    });
+    let s = Rc::downgrade(sh);
+    let ww_ = w.as_weak();
+    nav.on_frame(move |ms| {
+        if let (Some(s), Some(w)) = (s.upgrade(), ww_.upgrade()) {
+            touch::frame(&s, &w, ms as f64);
         }
     });
     let api = w.global::<Api>();
@@ -270,13 +292,18 @@ fn wire(w: &AppWindow, sh: &Rc<Shared>) {
     let s = Rc::downgrade(sh);
     api.on_pointer_moved(move || {
         if let Some(s) = s.upgrade() {
+            // a tap is no mouse move: it shows and hides the controls itself
+            if s.ctrl.try_borrow().is_ok_and(|c| c.touch) && !s.bar.get() {
+                return;
+            }
             s.post(Ev::PointerMoved);
         }
     });
     let s = Rc::downgrade(sh);
     api.on_video_clicked(move || {
         if let Some(s) = s.upgrade() {
-            s.post(Ev::VideoClick);
+            let touch = s.ctrl.try_borrow().is_ok_and(|c| c.touch);
+            s.post(if touch { Ev::VideoTap(s.tap_x.get()) } else { Ev::VideoClick });
         }
     });
     let s = Rc::downgrade(sh);

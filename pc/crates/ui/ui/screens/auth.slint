@@ -33,6 +33,7 @@ export component Field inherits Focusable {
         else if i == 3 { input.select-all(); }
     }
     height: 27px + 8px + 68px;
+    lit-by-touch: true;
     changed focused => {
         if self.focused { input.focus(); } else { input.clear-focus(); }
     }
@@ -117,6 +118,7 @@ export component Field inherits Focusable {
 export component LoginScreen inherits Rectangle {
     // The right-click edit menu of the three fields (PC addition, in the look of `#pmenu`).
     property <bool> ctx-open;
+    changed ctx-open => { Nav.edit-open = root.ctx-open; }
     property <string> ctx-fid;
     property <length> ctx-x;
     property <length> ctx-y;
@@ -159,7 +161,7 @@ export component LoginScreen inherits Rectangle {
     }
     vl := VerticalLayout {
         x: (Nav.stage-w - 760px) / 2;
-        y: (Nav.stage-h - self.preferred-height) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2 - Nav.lift;
         width: 760px;
         height: self.preferred-height;
         alignment: start;
@@ -293,6 +295,7 @@ export component LoginScreen inherits Rectangle {
 export component AccountScreen inherits Rectangle {
     // the right-click edit menu, as on Sign in
     property <bool> ctx-open;
+    changed ctx-open => { Nav.edit-open = root.ctx-open; }
     property <string> ctx-fid;
     property <length> ctx-x;
     property <length> ctx-y;
@@ -331,7 +334,7 @@ export component AccountScreen inherits Rectangle {
     }
     vl := VerticalLayout {
         x: (Nav.stage-w - 760px) / 2;
-        y: (Nav.stage-h - self.preferred-height) / 2;
+        y: (Nav.stage-h - self.preferred-height) / 2 - Nav.lift;
         width: 760px;
         height: self.preferred-height;
         alignment: start;

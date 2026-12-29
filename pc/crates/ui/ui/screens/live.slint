@@ -215,7 +215,7 @@ export component LiveScreen inherits Rectangle {
         for r in Vm.live-rows: Rectangle {
             height: 88px;
             // `.chwrap`: 1fr | 72px, gap 8
-            ChanRow { x: 0; y: 0; width: parent.width - 80px; vm: r; fid: r.fid; zone: "live/list"; }
+            ChanRow { x: 0; y: 0; width: parent.width - 80px; vm: r; fid: r.fid; zone: "live/list"; previews: root.pv-w >= 400px; }
             FavButton { x: parent.width - 72px; y: (88px - 64px) / 2; fid: r.fav-fid; zone: "live/list"; on: r.fav; }
         }
         if Vm.live-pad-bottom > 0: Rectangle { height: Vm.live-pad-bottom; }

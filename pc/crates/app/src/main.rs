@@ -96,6 +96,7 @@ fn run() -> Result<(), String> {
     screens.window().global::<iptviewer_ui::Vm>().set_frameless(true);
     screens.use_transform_scaling();
     screens.set_video_underlay(true);
+    iptviewer_app::touch::listen(&screens);
 
     // 3. the player, 4. its video under the window
     let ib = inbox.clone();

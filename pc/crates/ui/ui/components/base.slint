@@ -23,7 +23,9 @@ export component Focusable inherits Rectangle {
     in property <string> fid;
     in property <string> zone;
     in property <string> hzone;
-    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    // the highlight; with touch nothing shows it, but a sign-in field being typed in does
+    in property <bool> lit-by-touch;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid && (!Nav.touch || root.lit-by-touch);
     // where the control sits with its scrolling areas unscrolled (window pixels): the
     // position plus the offsets of its area and its sideways row. Scrolling moves both by
     // the same amount, so this stays put and nothing is reported while scrolling; the focus
@@ -250,14 +252,14 @@ export component HZone inherits Rectangle {
             height: root.height;
             background: @linear-gradient(90deg, root.ground.transparentize(1) 0%, root.ground 100%);
         }
-        if ta.has-hover && root.more-left: Chevron {
+        if ta.has-hover && !Nav.touch && root.more-left: Chevron {
             x: (root.fade - root.chev-size) / 2;
             y: root.chev-y - root.chev-size / 2;
             size: root.chev-size;
             right: false;
             clicked => { Nav.page(root.zid, -1); }
         }
-        if ta.has-hover && root.more-right: Chevron {
+        if ta.has-hover && !Nav.touch && root.more-right: Chevron {
             x: root.width - root.fade + (root.fade - root.chev-size) / 2;
             y: root.chev-y - root.chev-size / 2;
             size: root.chev-size;

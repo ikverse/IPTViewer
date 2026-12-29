@@ -111,6 +111,8 @@ pub const SETTINGS_FID: &str = "player/pl:panel:settings";
 /// The player's mute button and volume bar, just before Settings (2026-12-18).
 pub const MUTE_FID: &str = "player/pl:mute";
 pub const VOL_FID: &str = "player/pl:volbar";
+/// The player's Skip intro / Skip outro / Next episode button.
+pub const SKIP_FID: &str = "player/pl:skip";
 
 pub const SUGGEST: [&str; 8] = ["arena 1", "ramadan 2026", "arabic comedy movies", "sam holloway", "مسلسلات تركي", "english horror 2026", "nile channels", "ARENA SPORT 1 FHD"];
 const KB_EN: &str = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -133,6 +135,12 @@ pub enum Ev {
     PointerMoved,
     /// the player: a click on the video itself (not its bars or buttons)
     VideoClick,
+    /// touch: a tap on the video at this stage x (a second one soon after jumps 10 seconds),
+    /// and the wait for that second one ending
+    VideoTap(f32),
+    VideoTapAlone,
+    /// touch: a swipe on live TV, up (true, the next channel) or down
+    Zap(bool),
     /// the player: a press on the top bar or the bottom panel
     ControlsPressed,
     /// the window changed size (the stage may be wider now)
@@ -240,9 +248,21 @@ pub(crate) struct Shared {
     pub ctrl: RefCell<Controller>,
     pub queue: RefCell<std::collections::VecDeque<Ev>>,
     pub reg: Rc<RefCell<Registry>>,
+    /// the finger on the screen and what glides (src/touch.rs)
+    pub touch: RefCell<crate::touch::Touch>,
+    /// touch asks which scrolling area is under a point: `Nav.wheel` notes it here
+    pub probe: RefCell<Option<Vec<String>>>,
+    /// a finger holds the player's time or volume bar
+    pub bar: Cell<bool>,
+    /// where the last tap was (stage x)
+    pub tap_x: Cell<f32>,
 }
 
 impl Shared {
+    pub fn new(ctrl: Controller, reg: Rc<RefCell<Registry>>) -> Shared {
+        Shared { ctrl: RefCell::new(ctrl), queue: Default::default(), reg, touch: Default::default(), probe: Default::default(), bar: Default::default(), tap_x: Default::default() }
+    }
+
     pub fn post(&self, ev: Ev) {
         self.queue.borrow_mut().push_back(ev);
         self.pump();
@@ -538,6 +558,12 @@ pub struct Controller {
     preview_id: Option<String>,
     /// the last input was a key (true) or the mouse (false): the preview's hint
     keys_mode: bool,
+    /// the last input was a finger on a touch screen (2026-12-29)
+    pub touch: bool,
+    /// a finger rests on the Home banner: it does not turn
+    pub(crate) banner_held: bool,
+    /// running after a tap on the video, for the second tap of a double tap
+    tap_timer: Timer,
     auto_screen: Option<String>,
     auto_player: Option<String>,
     auto_panel: Option<String>,
@@ -647,6 +673,9 @@ impl Controller {
             focused: String::new(),
             preview_id: None,
             keys_mode: true,
+            touch: false,
+            banner_held: false,
+            tap_timer: Timer::default(),
             auto_screen: None,
             auto_player: None,
             auto_panel: None,
@@ -1172,6 +1201,9 @@ impl Controller {
                 }
             }
             Ev::VideoClick => self.video_click(),
+            Ev::VideoTap(x) => self.video_tap(x),
+            Ev::VideoTapAlone => self.toggle_controls(),
+            Ev::Zap(next) => self.player_act(if next { "next" } else { "prev" }),
             Ev::ControlsPressed => {
                 if let Some(p) = &mut self.p {
                     p.video_mode = false;
@@ -1213,7 +1245,7 @@ impl Controller {
             Ev::HeroTick => {
                 // never under the user: not while the banner is highlighted, nor on another
                 // screen, in the player, the profile menu or a filter panel
-                if self.screen == "home" && self.p.is_none() && !self.menu && self.f.is_none() && !self.focused.ends_with("#hero") {
+                if self.screen == "home" && self.p.is_none() && !self.menu && self.f.is_none() && !self.banner_held && (self.touch || !self.focused.ends_with("#hero")) {
                     self.hero_turn(self.hero_ix + 1);
                 }
             }
@@ -1342,6 +1374,7 @@ impl Controller {
     pub fn key(&mut self, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool, repeat: bool) -> bool {
         use slint::platform::Key;
         let k = |key: Key| -> String { SharedString::from(key).to_string() };
+        self.set_touch(false);
         if text == k(Key::Escape) && self.leave_full_screen() {
             return true;
         }
@@ -1914,6 +1947,12 @@ impl Controller {
             self.close_filter();
         }
         self.close_menu();
+        {
+            let ui = self.ui();
+            let nav = ui.global::<Nav>();
+            nav.set_lift(0.0);
+            nav.set_edit_open(false);
+        }
         self.free_full();
         self.free_stills();
         self.confirm = None;
@@ -2414,7 +2453,9 @@ impl Controller {
         self.auto_screen = Some(hero.play_fid.to_string());
         self.ui().global::<Vm>().set_hero(hero);
         if let Some(k) = kind {
-            self.focus_act(Some(&format!("{k}:{}", f.id)));
+            let a = format!("{k}:{}", f.id);
+            // with touch the highlight does not show, and must not scroll Home back up
+            if self.touch { self.focus_act_still(Some(&a)) } else { self.focus_act(Some(&a)) };
         }
     }
 
@@ -2968,6 +3009,9 @@ impl Controller {
     /// The line under the quality buttons: what OK (or a click) plays.
     fn hint_for(&self, st: &Station) -> String {
         let def = st.variants.first().cloned().unwrap_or_default();
+        if self.touch {
+            return if def.is_empty() { "Tap the picture to watch".into() } else { format!("Tap the picture to watch in {def}, or pick a quality") };
+        }
         if !self.keys_mode {
             return if def.is_empty() { "Click the picture to watch".into() } else { format!("Click the picture to watch in {def}, or pick a quality") };
         }
@@ -3763,6 +3807,69 @@ impl Controller {
             "next" if kind == Kind::Series => self.player_act("nextep"),
             _ => {}
         }
+    }
+
+    // ------------------------------------------------------------------ touch (src/touch.rs)
+    /// A finger is what works the screens now, or no longer: the look follows (`Nav.touch`).
+    pub fn set_touch(&mut self, on: bool) {
+        if self.touch == on {
+            return;
+        }
+        self.touch = on;
+        if on {
+            self.keys_mode = false;
+        }
+        let ui = self.ui();
+        let nav = ui.global::<Nav>();
+        nav.set_touch(on);
+        nav.set_lift(0.0);
+        self.preview_hint();
+    }
+
+    /// The finger moved a scrolling area by `d` stage pixels; false when it was at its end.
+    pub(crate) fn touch_scroll(&mut self, zid: &str, d: f32) -> bool {
+        let moved = self.reg.borrow_mut().wheel(zid, d);
+        if moved {
+            self.scrolled();
+        }
+        moved
+    }
+
+    /// Live TV: a tap on this channel only shows it in the preview, for there is one and it
+    /// shows another channel.
+    pub(crate) fn tap_previews(&self, id: &str) -> bool {
+        // (the preview is left out when less than 400 is left for it: live.slint `pv-w`)
+        self.stage_w() >= 1680.0 && self.preview_id.as_deref() != Some(id)
+    }
+
+    /// A tap on the video. The controls wait a moment to show or hide: a second tap jumps 10
+    /// seconds, back on the left half and forward on the right (nothing on live TV).
+    fn video_tap(&mut self, x: f32) {
+        let Some(p) = &self.p else { return };
+        if p.error || p.panel.is_some() {
+            return;
+        }
+        if !self.tap_timer.running() {
+            return self.post_later(300, &self.tap_timer, || Ev::VideoTapAlone, TimerMode::SingleShot);
+        }
+        self.tap_timer.stop();
+        let (pos, ui) = (p.pos, p.ui);
+        if Self::kind_of(&p.id) == Kind::Live {
+            return;
+        }
+        if ui {
+            self.wake(false);
+        }
+        let fwd = x > self.stage_w() / 2.0;
+        self.seek_to(pos + if fwd { 10 } else { -10 }, if fwd { "+10s" } else { "−10s" });
+    }
+
+    fn toggle_controls(&mut self) {
+        let Some(p) = &self.p else { return };
+        if p.error || p.panel.is_some() {
+            return;
+        }
+        if p.ui { self.hide_controls() } else { self.wake(false) }
     }
 
     /// A click on the video: play or pause (once for a double click), the keys go to the
@@ -4566,7 +4673,7 @@ impl Controller {
         v.flash_paused = p.paused;
         let offer = if k == Kind::Live { None } else { self.skip_offer(p) };
         if let Some(o) = &offer {
-            v.skip_fid = "player/pl:skip".into();
+            v.skip_fid = SKIP_FID.into();
             v.skip_label = o.label.into();
             v.skip_next_icon = !o.intro && !o.last;
         }

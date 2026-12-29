@@ -27,7 +27,7 @@ global Icons {
 component VolumeBar inherits Rectangle {
     in property <float> pct;            // 0..100 (0 while muted)
     in property <string> fid;
-    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid && !Nav.touch;
     property <bool> dragging;
     height: 48px;
     width: 160px;
@@ -126,7 +126,7 @@ component SeekBar inherits Rectangle {
     in property <float> pct;            // 0..100
     in property <float> len;            // seconds
     in property <string> fid;
-    out property <bool> focused: root.fid != "" && Nav.focused == root.fid;
+    out property <bool> focused: root.fid != "" && Nav.focused == root.fid && !Nav.touch;
     property <bool> dragging;
     property <length> drag-x;
     property <float> shown: root.dragging ? clamp(root.drag-x / root.width, 0, 1) * 100 : root.pct;

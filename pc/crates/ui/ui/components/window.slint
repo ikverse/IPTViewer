@@ -1,7 +1,7 @@
 // The window's own controls, for the frameless window (PC addition, not in the mockup):
 // minimise, maximise/restore and close in the app's style, the area that drags the window,
 // and the edges that resize it. Mouse only: none of these take part in arrow-key movement.
-import { T } from "../theme.slint";
+import { T, Nav } from "../theme.slint";
 import { Vm, Events } from "../state.slint";
 import { MouseBack } from "base.slint";
 
@@ -72,7 +72,8 @@ component Edge inherits TouchArea {
     in property <string> dir;
     pointer-event(e) => {
         if MouseBack.take(e) { return; }
-        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Events.window-resize(root.dir); }
+        // (not by touch: Windows' own resizing follows the mouse button)
+        if !Nav.touch && e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Events.window-resize(root.dir); }
     }
 }
 
